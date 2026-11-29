@@ -682,6 +682,8 @@ export function calculateProfileHeroPower(params: {
     if (!percent) return value;
     return value + Math.floor(value * percent / 100);
   };
+  const scaleBetweenStages = (value: number, sourceMultiplier: number, targetMultiplier: number) =>
+    Math.round(value * targetMultiplier / sourceMultiplier);
   const baseStatsWithoutCurrentCostume = isCostume && currentCostumeBonus && !keepCurrentCostumeStats
     ? {
         attack: restoreStatWithoutCostume(baseAttack, currentCostumeBonus.attack),
@@ -737,9 +739,21 @@ export function calculateProfileHeroPower(params: {
         return { power: null, estimated };
       }
 
-      attack = Math.floor(minimumStats.attack * Number(targetMultiplier.attackMultiplier));
-      armor = Math.floor(minimumStats.armor * Number(targetMultiplier.armorMultiplier));
-      hp = Math.floor(minimumStats.hp * Number(targetMultiplier.hpMultiplier));
+      attack = scaleBetweenStages(
+        effectiveBaseStats.attack,
+        Number(ascensionMultiplier.attackMultiplier),
+        Number(targetMultiplier.attackMultiplier),
+      );
+      armor = scaleBetweenStages(
+        effectiveBaseStats.armor,
+        Number(ascensionMultiplier.armorMultiplier),
+        Number(targetMultiplier.armorMultiplier),
+      );
+      hp = scaleBetweenStages(
+        effectiveBaseStats.hp,
+        Number(ascensionMultiplier.hpMultiplier),
+        Number(targetMultiplier.hpMultiplier),
+      );
     }
   }
 
