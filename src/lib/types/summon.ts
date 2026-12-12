@@ -1,4 +1,4 @@
-import type { LocalizedText } from './hero';
+import type { HeroStatus, LocalizedText } from './hero';
 
 export type SummonContentStatus = 'DRAFT' | 'READY' | 'HIDDEN' | 'ARCHIVED';
 export type SummonProbabilityKind = 'MAIN' | 'BONUS';
@@ -254,6 +254,7 @@ export interface SummonVariantPageResponse {
 }
 
 export interface SummonSimulationHero {
+  status?: HeroStatus;
   id: number;
   slug: string;
   nameJson: LocalizedText;

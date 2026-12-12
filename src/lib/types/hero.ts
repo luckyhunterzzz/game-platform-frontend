@@ -1,4 +1,16 @@
 export type HeroLocale = 'RU' | 'EN';
+export type HeroStatus = 'DRAFT' | 'READY' | 'BETA' | 'HIDDEN' | 'ARCHIVED';
+
+export function formatHeroReleaseDate(value: string, locale: HeroLocale) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString(locale === 'RU' ? 'ru-RU' : 'en-US', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 
 export type LocalizedText = {
   ru: string;

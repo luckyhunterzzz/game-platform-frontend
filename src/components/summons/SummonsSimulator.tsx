@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import DictionaryModal from '@/components/heroes/admin/DictionaryModal';
+import HeroBetaBadge from '@/components/heroes/HeroBetaBadge';
 import PublicHeroDetailsModal, {
   type PublicHeroCardItem,
   type PublicHeroDetailsItem,
@@ -72,6 +73,7 @@ function toHeroCard(hero: SummonSimulationHero, locale: 'ru' | 'en'): PublicHero
   return {
     id: hero.id,
     slug: hero.slug,
+    status: hero.status,
     name: localizedValue(hero.nameJson, locale, hero.slug),
     imageUrl,
     previewUrl: hero.previewUrl ?? imageUrl,
@@ -87,6 +89,7 @@ function toFallbackHeroDetails(hero: SummonSimulationHero, locale: 'ru' | 'en'):
   return {
     id: hero.id,
     slug: hero.slug,
+    status: hero.status,
     name: localizedValue(hero.nameJson, locale, hero.slug),
     rarity: hero.rarityStars == null ? null : { id: 0, stars: hero.rarityStars },
     passiveSkills: [],
@@ -219,6 +222,7 @@ function HeroTile({
           : 'border-[var(--border)] bg-black/15 hover:border-fuchsia-300/40'
       }`}
     >
+      {hero.status === 'BETA' && <HeroBetaBadge compact className="absolute left-1 top-1" />}
       <div className={`h-[60px] w-[60px] shrink-0 overflow-hidden rounded-lg bg-black/25 ${
         legendary ? 'ring-2 ring-amber-200/80 shadow-[0_0_20px_rgba(250,204,21,0.65)]' : ''
       }`}>
@@ -260,6 +264,7 @@ function SelectedHeroPreview({
   return (
     <div className="group relative w-16 rounded-xl border border-cyan-300/45 bg-cyan-400/10 p-1.5 text-left transition hover:border-cyan-200/70">
       <button type="button" onClick={onOpen} className="block w-full text-left" title={name}>
+        {hero.status === 'BETA' && <HeroBetaBadge compact className="absolute left-1 top-1" />}
         <div className="aspect-square overflow-hidden rounded-lg bg-black/25">
           {hero.previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -411,6 +416,7 @@ export default function SummonsSimulator() {
       baseHero: {
         id: selectedHero.id,
         slug: selectedHero.slug,
+        status: selectedHero.status,
         name: fallbackDetails.name,
         imageUrl: fallbackDetails.imageUrl,
         previewUrl: fallbackDetails.previewUrl,
@@ -433,6 +439,8 @@ export default function SummonsSimulator() {
         setSelectedHeroCard({
           id: currentHero.id,
           slug: currentHero.slug,
+          status: currentHero.status ?? selectedHero.status,
+          releaseDate: currentHero.releaseDate,
           name: currentHero.name,
           imageUrl: currentHero.imageUrl ?? response.baseHero?.imageUrl ?? fallbackCard.imageUrl,
           previewUrl: currentHero.previewUrl ?? response.baseHero?.previewUrl ?? fallbackCard.previewUrl,
@@ -842,6 +850,7 @@ export default function SummonsSimulator() {
                         ? 'border-amber-200/70 shadow-[0_0_70px_rgba(251,191,36,0.5)]'
                         : 'border-cyan-200/35'
                     }`}>
+                      {displayHero.status === 'BETA' && <HeroBetaBadge className="absolute right-3 top-3" />}
                       {heroImage(displayHero, locale) ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={heroImage(displayHero, locale)} alt="" className="h-full w-full object-contain" />
@@ -923,6 +932,7 @@ export default function SummonsSimulator() {
                             >
                               <span className="min-w-0">
                                 <span className="block truncate text-sm font-semibold text-[var(--foreground)]">
+                                  {hero.status === 'BETA' && <HeroBetaBadge compact className="mr-1 align-middle" />}
                                   {localizedValue(hero.nameJson, locale, hero.slug)}
                                 </span>
                                 <span className="block truncate text-[10px] text-[var(--foreground-muted)]">{hero.slug}</span>
@@ -978,7 +988,7 @@ export default function SummonsSimulator() {
                         })}
                         options={config.selectableFiveStarHeroes.map((hero) => ({
                           value: String(hero.id),
-                          label: `${localizedValue(hero.nameJson, locale, hero.slug)} (${hero.slug})`,
+                          label: `${hero.status === 'BETA' ? '[BETA] ' : ''}${localizedValue(hero.nameJson, locale, hero.slug)} (${hero.slug})`,
                           imageUrl: hero.previewUrl,
                         }))}
                         placeholder={text.selectBonusHero}
@@ -1062,6 +1072,7 @@ export default function SummonsSimulator() {
         open={selectedHero !== null}
         locale={locale === 'ru' ? 'RU' : 'EN'}
         includeDrafts
+        includeBeta
         heroCard={selectedHeroCard}
         heroDetails={selectedHeroDetails}
         heroVariants={selectedHeroVariants}
