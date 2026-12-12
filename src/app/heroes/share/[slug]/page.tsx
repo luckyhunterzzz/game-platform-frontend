@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import HeroShareRedirect from './HeroShareRedirect';
+import HeroBetaBadge from '@/components/heroes/HeroBetaBadge';
 import {
   getHeroSharePageUrl,
   getHeroVariantsBySlug,
@@ -17,6 +18,7 @@ type HeroSharePageProps = {
   }>;
   searchParams?: Promise<{
     locale?: string;
+    includeBeta?: string;
   }>;
 };
 
@@ -63,7 +65,7 @@ export async function generateMetadata({ params, searchParams }: HeroSharePagePr
   const { slug } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const language = resolveLanguage(resolvedSearchParams?.locale);
-  const variants = await getHeroVariantsBySlug(slug, language);
+  const variants = await getHeroVariantsBySlug(slug, language, resolvedSearchParams?.includeBeta === 'true');
 
   if (!variants?.currentHero) {
     return {
@@ -73,16 +75,18 @@ export async function generateMetadata({ params, searchParams }: HeroSharePagePr
   }
 
   const details = variants.currentHero;
-  const title = details.name;
+  const isBeta = details.status === 'BETA';
+  const betaQuery = isBeta ? '&includeBeta=true' : '';
+  const title = isBeta ? `[BETA] ${details.name}` : details.name;
   const description = buildHeroDescription(details, language);
   const imageUrl = toAbsoluteSiteUrl(details.imageUrl ?? details.previewUrl ?? '/favicon.ico');
-  const shareUrl = `${getHeroSharePageUrl(slug)}?locale=${language.toLowerCase()}`;
+  const shareUrl = `${getHeroSharePageUrl(slug)}?locale=${language.toLowerCase()}${betaQuery}`;
 
   return {
     title,
     description,
     alternates: {
-      canonical: `${SITE_URL}/heroes?hero=${encodeURIComponent(slug)}`,
+      canonical: `${SITE_URL}/heroes?hero=${encodeURIComponent(slug)}${betaQuery}`,
     },
     openGraph: {
       type: 'website',
@@ -112,14 +116,14 @@ export default async function HeroSharePage({ params, searchParams }: HeroShareP
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const language = resolveLanguage(resolvedSearchParams?.locale);
   const locale = language === 'RU' ? 'ru' : 'en';
-  const variants = await getHeroVariantsBySlug(slug, language);
+  const variants = await getHeroVariantsBySlug(slug, language, resolvedSearchParams?.includeBeta === 'true');
 
   if (!variants?.currentHero) {
     notFound();
   }
 
   const details = variants.currentHero;
-  const targetUrl = `/heroes?hero=${encodeURIComponent(slug)}`;
+  const targetUrl = `/heroes?hero=${encodeURIComponent(slug)}${details.status === 'BETA' ? '&includeBeta=true' : ''}`;
   const description = buildHeroDescription(details, language);
   const previewUrl = toAbsoluteSiteUrl(details.imageUrl ?? details.previewUrl ?? null);
 
@@ -133,7 +137,9 @@ export default async function HeroSharePage({ params, searchParams }: HeroShareP
             <img src={previewUrl} alt={details.name} className="h-24 w-24 rounded-2xl object-cover" />
           ) : null}
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold">{details.name}</h1>
+            <h1 className="text-2xl font-bold">
+              {details.name} {details.status === 'BETA' && <HeroBetaBadge className="align-middle" />}
+            </h1>
             <p className="mt-2 text-sm text-white/70">{description}</p>
             <p className="mt-4 text-sm text-white/60">
               {language === 'RU'

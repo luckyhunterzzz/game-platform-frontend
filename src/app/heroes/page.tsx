@@ -2,6 +2,7 @@
 import { headers } from 'next/headers';
 
 import HeroesPageShell from '@/components/heroes/HeroesPageShell';
+import HeroBetaBadge from '@/components/heroes/HeroBetaBadge';
 import { buildHeroesPageMetadata } from '@/lib/server/hero-seo';
 import { getHeroVariantsBySlug, type PublicHeroDetailsItem } from '@/lib/server/public-heroes';
 import { resolveLocaleFromHeaders } from '@/lib/server/site-context';
@@ -9,6 +10,7 @@ import { resolveLocaleFromHeaders } from '@/lib/server/site-context';
 type HeroesPageProps = {
   searchParams?: Promise<{
     hero?: string;
+    includeBeta?: string;
   }>;
 };
 
@@ -57,7 +59,9 @@ function renderHeroIntro(details: PublicHeroDetailsItem, locale: 'ru' | 'en') {
             <div className="mb-3 inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-emerald-300">
               {labels.title}
             </div>
-            <h1 className="text-3xl font-bold text-[var(--foreground)]">{details.name}</h1>
+            <h1 className="text-3xl font-bold text-[var(--foreground)]">
+              {details.name} {details.status === 'BETA' && <HeroBetaBadge className="align-middle" />}
+            </h1>
             <p className="mt-3 max-w-3xl text-sm leading-7 text-[var(--foreground-soft)]">
               {locale === 'ru'
                 ? `${details.name}${details.family?.name ? ` из семьи ${details.family.name}` : ''}${details.heroClass?.name ? `, класс ${details.heroClass.name}` : ''}${details.element?.name ? `, стихия ${details.element.name}` : ''}. ${labels.openHint}`
@@ -102,7 +106,8 @@ export async function generateMetadata({ searchParams }: HeroesPageProps): Promi
   const requestHeaders = await headers();
   const locale = resolveLocaleFromHeaders(requestHeaders);
   const language = locale === 'ru' ? 'RU' : 'EN';
-  const details = slug ? (await getHeroVariantsBySlug(slug, language))?.currentHero ?? null : null;
+  const includeBeta = resolvedSearchParams?.includeBeta === 'true';
+  const details = slug ? (await getHeroVariantsBySlug(slug, language, includeBeta))?.currentHero ?? null : null;
 
   return buildHeroesPageMetadata({ locale, slug, details });
 }
@@ -113,7 +118,8 @@ export default async function HeroesPage({ searchParams }: HeroesPageProps) {
   const requestHeaders = await headers();
   const locale = resolveLocaleFromHeaders(requestHeaders);
   const language = locale === 'ru' ? 'RU' : 'EN';
-  const details = slug ? (await getHeroVariantsBySlug(slug, language))?.currentHero ?? null : null;
+  const includeBeta = resolvedSearchParams?.includeBeta === 'true';
+  const details = slug ? (await getHeroVariantsBySlug(slug, language, includeBeta))?.currentHero ?? null : null;
 
   return (
     <HeroesPageShell

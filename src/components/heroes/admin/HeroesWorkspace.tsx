@@ -45,6 +45,8 @@ import {
   type HeroTagResponseDto,
   type CostumeBonus,
   type HeroLocale,
+  type HeroStatus,
+  formatHeroReleaseDate,
   type LocalizedText,
   type ManaSpeedItem,
   type ManaSpeedResponseDto,
@@ -59,6 +61,7 @@ import DictionaryModal from './DictionaryModal';
 import DictionaryInlineValue from '../DictionaryInlineValue';
 import DictionaryMiniIcon from '../DictionaryMiniIcon';
 import HeroInfoPopover from './HeroInfoPopover';
+import HeroBetaBadge from '../HeroBetaBadge';
 import HeroImageUploadField from './HeroImageUploadField';
 import HeroPreviewUploadField from './HeroPreviewUploadField';
 import HeroExpertOpinionsEditor from './HeroExpertOpinionsEditor';
@@ -87,8 +90,6 @@ const PUBLIC_FILTERS_API = '/api/v1/public/heroes/filters';
 const PUBLIC_NAMES_API = '/api/v1/public/heroes/names';
 const buildAdminExpertOpinionsApi = (heroId: number) => `/api/v1/admin/heroes/${heroId}/expert-opinions`;
 const buildAdminBugReportsApi = (heroId: number) => `/api/v1/admin/heroes/${heroId}/bug-reports`;
-const buildPublicExpertOpinionsApi = (slug: string, locale: 'RU' | 'EN') =>
-  `/api/v1/public/heroes/${slug}/expert-opinions?language=${locale}`;
 const ELEMENTS_API = '/api/v1/admin/heroes/elements';
 const RARITIES_API = '/api/v1/admin/heroes/rarities';
 const HERO_CLASSES_API = '/api/v1/admin/heroes/hero-classes';
@@ -108,7 +109,6 @@ const DEFAULT_HERO_IMPORT_SOURCE_URL =
 const DEFAULT_HERO_IMPORT_LOCALIZED_SOURCE_URL =
   'https://redsky--redsky-40f16.europe-west4.hosted.app/api/heroes';
 
-type HeroStatus = 'DRAFT' | 'READY' | 'HIDDEN' | 'ARCHIVED';
 type AdminHeroFiltersState = {
   rarityIds: number[];
   statuses: HeroStatus[];
@@ -759,6 +759,12 @@ function normalizeReleaseDateInput(value: string): string | null {
     return null;
   }
 
+  // The API stores a calendar day. Parsing ISO dates as UTC can shift the day on save.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedValue)) {
+    const parsed = parseDateValue(trimmedValue, 'yyyy-MM-dd', new Date());
+    return isValidDateValue(parsed) ? trimmedValue : null;
+  }
+
   const directDate = new Date(trimmedValue);
   if (!Number.isNaN(directDate.getTime())) {
     return formatDateValue(directDate, 'yyyy-MM-dd');
@@ -771,7 +777,6 @@ function normalizeReleaseDateInput(value: string): string | null {
     .trim();
   const referenceDate = new Date();
   const formats: Array<{ pattern: string; locale?: Locale }> = [
-    { pattern: 'yyyy-MM-dd' },
     { pattern: 'd.M.yyyy' },
     { pattern: 'd.MM.yyyy' },
     { pattern: 'dd.MM.yyyy' },
@@ -802,6 +807,9 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const betaFromLink = !adminMode && !!searchParams.get('hero') && searchParams.get('includeBeta') === 'true';
+  const [showBeta, setShowBeta] = useState(betaFromLink);
+  const includeBeta = showBeta || betaFromLink;
   const { apiJson, apiPostJson, apiPutJson, apiDeleteVoid, apiPostFormData } = useApi();
   const { locale: appLocale } = useI18n();
   const { userId, userEmail, displayName, roles } = useAuth();
@@ -1030,7 +1038,12 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
             searchHeroesPlaceholder: '\u0418\u043c\u044f \u0433\u0435\u0440\u043e\u044f',
             filters: '\u0424\u0438\u043b\u044c\u0442\u0440\u044b',
             adminFiltersTitle: '\u0424\u0438\u043b\u044c\u0442\u0440\u044b \u0430\u0434\u043c\u0438\u043d\u043a\u0438',
-            adminStatusDraft: '\u0427\u0435\u0440\u043d\u043e\u0432\u0438\u043a',
+            showBeta: 'Показывать героев из беты',
+            betaHint: 'В каталоге появятся герои и костюмы из бета-теста. До выхода их изображения, характеристики и навыки могут измениться.',
+            expectedRelease: 'Ожидаемая дата выхода',
+            betaDateRequired: 'Для статуса BETA укажите дату выхода.',
+            betaDateHint: 'В день выхода в 08:00 UTC герой перейдёт в черновики. Администратор получит письмо с напоминанием проверить карточку.',
+            adminStatusDraft: 'Черновик',
             adminStatusReady: '\u0413\u043e\u0442\u043e\u0432',
             adminStatusHidden: '\u0421\u043a\u0440\u044b\u0442',
             adminStatusArchived: '\u0410\u0440\u0445\u0438\u0432',
@@ -1150,6 +1163,11 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
             searchHeroesPlaceholder: 'Hero name',
             filters: 'Filters',
             adminFiltersTitle: 'Admin filters',
+            showBeta: 'Show beta heroes',
+            betaHint: 'The catalog will also show heroes and costumes from the beta test. Their images, stats and skills may change before release.',
+            expectedRelease: 'Expected release date',
+            betaDateRequired: 'Enter a release date for BETA status.',
+            betaDateHint: 'At 08:00 UTC on the release date, the hero will move to drafts. The admin will get an email reminder to review the card.',
             adminStatusDraft: 'Draft',
             adminStatusReady: 'Ready',
             adminStatusHidden: 'Hidden',
@@ -1273,6 +1291,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         language: locale,
       });
 
+      if (includeBeta) params.set('includeBeta', 'true');
       if (isSuperAdmin && publicVisibilityFilter === 'READY_AND_DRAFT') {
         params.set('includeDrafts', 'true');
       }
@@ -1296,7 +1315,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
 
       return `${PUBLIC_API}?${params.toString()}`;
     },
-    [debouncedPublicSearch, isPreviewCatalogView, isSuperAdmin, locale, publicFilters, publicVisibilityFilter],
+    [debouncedPublicSearch, includeBeta, isPreviewCatalogView, isSuperAdmin, locale, publicFilters, publicVisibilityFilter],
   );
 
   const fetchPublicCatalogPage = useCallback(
@@ -1324,7 +1343,11 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         setPublicPage(response);
         setPublicItems((prev) => (append ? [...prev, ...response.items] : response.items));
       } catch (error) {
-        if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+        if (
+          controller.signal.aborted ||
+          requestSequence !== publicCatalogRequestSequenceRef.current ||
+          (error instanceof DOMException && error.name === 'AbortError')
+        ) {
           return;
         }
 
@@ -1387,7 +1410,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     } catch (error) {
       setListError(error instanceof Error ? error.message : 'Failed to load heroes');
     } finally {
-      setLoadingList(false);
+      if (adminMode || !publicCatalogAbortRef.current) setLoadingList(false);
     }
   }, [adminMode, fetchAdminCatalogPage, fetchPublicCatalogPage]);
 
@@ -1559,6 +1582,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     (details: PublicHeroDetailsItem, variants: PublicHeroVariantsResponse): PublicHeroCardItem => ({
       id: details.id,
       slug: details.slug,
+      status: details.status,
+      releaseDate: details.releaseDate,
       name: details.name,
       imageUrl: details.imageUrl ?? variants.baseHero.imageUrl ?? null,
       elementName:
@@ -1603,11 +1628,13 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     setLoadingPublicHeroExpertOpinions(true);
     setPublicHeroExpertOpinionsError(null);
     try {
+      const query = new URLSearchParams({ language: locale });
+      if (includeBeta) query.set('includeBeta', 'true');
       const [response, opinionsResponse] = await Promise.all([
-        apiJson<PublicHeroVariantsResponse>(`${PUBLIC_API}/${slug}/variants?language=${locale}${isSuperAdmin && publicVisibilityFilter === 'READY_AND_DRAFT' ? '&includeDrafts=true' : ''}`, {
+        apiJson<PublicHeroVariantsResponse>(`${PUBLIC_API}/${slug}/variants?${query}${isSuperAdmin && publicVisibilityFilter === 'READY_AND_DRAFT' ? '&includeDrafts=true' : ''}`, {
           signal: controller.signal,
         }),
-        apiJson<HeroExpertOpinionPublicResponseDto[]>(buildPublicExpertOpinionsApi(slug, locale), {
+        apiJson<HeroExpertOpinionPublicResponseDto[]>(`${PUBLIC_API}/${slug}/expert-opinions?${query}`, {
           signal: controller.signal,
         }).catch((error) => {
           if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
@@ -1648,13 +1675,15 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         publicHeroAbortRef.current = null;
       }
     }
-  }, [apiJson, findBaseHeroCardBySlug, isSuperAdmin, locale, publicVisibilityFilter, toSyntheticPublicHeroCard]);
+  }, [apiJson, findBaseHeroCardBySlug, includeBeta, isSuperAdmin, locale, publicVisibilityFilter, toSyntheticPublicHeroCard]);
 
   const syncPublicHeroQuery = useCallback((slug: string | null, mode: 'push' | 'replace' = 'push') => {
     const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete('includeBeta');
 
     if (slug) {
       nextParams.set('hero', slug);
+      if (includeBeta) nextParams.set('includeBeta', 'true');
     } else {
       nextParams.delete('hero');
     }
@@ -1668,7 +1697,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     }
 
     router.push(nextUrl, { scroll: false });
-  }, [pathname, router, searchParams]);
+  }, [includeBeta, pathname, router, searchParams]);
 
   const closePublicHeroState = useCallback(() => {
     publicHeroAbortRef.current?.abort();
@@ -1737,7 +1766,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
 
   useEffect(() => {
     void loadListRef.current();
-  }, [adminMode, adminFilters, adminSearch, debouncedPublicSearch, publicFilters, publicVisibilityFilter, locale, isPreviewCatalogView]);
+  }, [adminMode, adminFilters, adminSearch, debouncedPublicSearch, includeBeta, publicFilters, publicVisibilityFilter, locale, isPreviewCatalogView]);
 
   useEffect(() => {
     if (adminMode) {
@@ -2495,6 +2524,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         return t.nonNegative;
       }
     }
+    if (form.status === 'BETA' && !form.releaseDate.trim()) return t.betaDateRequired;
     if (form.releaseDate.trim() && !normalizeReleaseDateInput(form.releaseDate)) {
       return t.invalidReleaseDate;
     }
@@ -3363,7 +3393,42 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         createMode={!isEdit}
       />
       <div><div className="mb-2 text-sm font-semibold text-[var(--foreground)]">{t.stats}</div><div className="mb-3 text-xs text-[var(--foreground-muted)]">{t.statsHint}</div><div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"><input type="number" min="0" value={form.baseAttack} onChange={(e) => setForm((prev) => ({ ...prev, baseAttack: e.target.value }))} placeholder={t.baseAttack} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /><input type="number" min="0" value={form.baseArmor} onChange={(e) => setForm((prev) => ({ ...prev, baseArmor: e.target.value }))} placeholder={t.baseArmor} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /><input type="number" min="0" value={form.baseHp} onChange={(e) => setForm((prev) => ({ ...prev, baseHp: e.target.value }))} placeholder={t.baseHp} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /><input type="number" min="0" value={resolvedBasePowerValue} readOnly placeholder={locale === 'RU' ? '\u0411\u0430\u0437\u043e\u0432\u0430\u044f \u043c\u043e\u0449\u044c' : 'Base power'} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></div></div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2"><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{t.status}</span><select value={form.status} onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value as HeroStatus }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none">{(['DRAFT', 'READY', 'HIDDEN', 'ARCHIVED'] as HeroStatus[]).map((status) => <option key={status} value={status}>{status}</option>)}</select></label><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{t.releaseDate}</span><input type="text" inputMode="text" value={form.releaseDate} onChange={(e) => setForm((prev) => ({ ...prev, releaseDate: e.target.value }))} onBlur={(e) => { const normalizedValue = normalizeReleaseDateInput(e.target.value); if (!e.target.value.trim()) { setForm((prev) => ({ ...prev, releaseDate: '' })); return; } if (normalizedValue) { setForm((prev) => ({ ...prev, releaseDate: normalizedValue })); } }} placeholder={t.releaseDatePlaceholder} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /><span className="text-xs text-[var(--foreground-muted)]">{t.releaseDateHint}</span></label></div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-[var(--foreground-soft)]">{t.status}</span>
+          <select
+            value={form.status}
+            onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value as HeroStatus }))}
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none"
+          >
+            {(['DRAFT', 'READY', 'BETA', 'HIDDEN', 'ARCHIVED'] as HeroStatus[]).map((status) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
+          </select>
+          {form.status === 'BETA' && (
+            <span className="text-xs text-[var(--foreground-soft)]">{t.betaDateHint}</span>
+          )}
+        </label>
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-[var(--foreground-soft)]">
+            {form.status === 'BETA' ? `${t.expectedRelease} *` : t.releaseDate}
+          </span>
+          <input
+            type="text"
+            required={form.status === 'BETA'}
+            value={form.releaseDate}
+            onChange={(e) => setForm((prev) => ({ ...prev, releaseDate: e.target.value }))}
+            onBlur={(e) => {
+              const value = e.target.value.trim();
+              const normalized = value ? normalizeReleaseDateInput(value) : '';
+              if (normalized != null) setForm((prev) => ({ ...prev, releaseDate: normalized }));
+            }}
+            placeholder={t.releaseDatePlaceholder}
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none"
+          />
+          <span className="text-xs text-[var(--foreground-muted)]">{t.releaseDateHint}</span>
+        </label>
+      </div>
       <label className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3"><input type="checkbox" checked={form.isCostume} onChange={(e) => setForm((prev) => ({ ...prev, isCostume: e.target.checked, baseHeroId: e.target.checked ? prev.baseHeroId : '', costumeIndex: e.target.checked ? prev.costumeIndex : '', costumeBonusAttack: e.target.checked ? prev.costumeBonusAttack : '', costumeBonusArmor: e.target.checked ? prev.costumeBonusArmor : '', costumeBonusHp: e.target.checked ? prev.costumeBonusHp : '', costumeBonusMana: e.target.checked ? prev.costumeBonusMana : '', slug: applyCostumeSlugSuffix(slugifyHeroName(prev.name.en), e.target.checked, prev.costumeIndex) }))} /><span className="text-sm text-[var(--foreground-soft)]">{t.isCostume}</span></label>
 {form.isCostume && <div className="space-y-4"><div className="grid grid-cols-1 gap-4 md:grid-cols-2"><SearchableSelectField label={t.baseHero} value={form.baseHeroId} onChange={(value) => { setForm((prev) => ({ ...prev, baseHeroId: value })); if (!isEdit) { setCreateBaseHeroSelectOpen(false); } }} options={baseHeroSelectOptions} placeholder={t.selectBaseHero} searchPlaceholder={locale === 'RU' ? 'Поиск базового героя' : 'Search base hero'} searchAriaLabel={locale === 'RU' ? 'Поиск базового героя' : 'Search base hero'} clearSearchLabel={locale === 'RU' ? 'Очистить поиск героя' : 'Clear hero search'} noResultsLabel={locale === 'RU' ? 'Базовый герой не найден' : 'No base hero found'} searchQuery={!isEdit ? createBaseHeroSearch : undefined} onSearchQueryChange={!isEdit ? setCreateBaseHeroSearch : undefined} open={!isEdit ? createBaseHeroSelectOpen : undefined} onOpenChange={!isEdit ? setCreateBaseHeroSelectOpen : undefined} /><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{t.costumeIndexLabel}</span><input type="number" min="1" value={form.costumeIndex} onChange={(e) => setForm((prev) => ({ ...prev, costumeIndex: e.target.value, slug: applyCostumeSlugSuffix(slugifyHeroName(prev.name.en), prev.isCostume, e.target.value) }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></label></div><div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"><div className="mb-3 flex items-center gap-3"><DictionaryMiniIcon imageUrl="/dictionary-icons/costume.png" label={locale === 'RU' ? 'Бонус костюма' : 'Costume bonus'} size={34} chromeless fallbackToLetter={false} /><span className="text-base font-bold text-[var(--foreground)]">{locale === 'RU' ? 'Бонус костюма' : 'Costume bonus'}</span></div><div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{locale === 'RU' ? '\u0411\u043e\u043d\u0443\u0441 \u043a \u0430\u0442\u0430\u043a\u0435, %' : 'Attack bonus, %'}</span><input type="number" min="0" value={form.costumeBonusAttack} onChange={(e) => setForm((prev) => ({ ...prev, costumeBonusAttack: e.target.value }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></label><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{locale === 'RU' ? '\u0411\u043e\u043d\u0443\u0441 \u043a \u0437\u0430\u0449\u0438\u0442\u0435, %' : 'Defence bonus, %'}</span><input type="number" min="0" value={form.costumeBonusArmor} onChange={(e) => setForm((prev) => ({ ...prev, costumeBonusArmor: e.target.value }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></label><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{locale === 'RU' ? '\u0411\u043e\u043d\u0443\u0441 \u043a \u0437\u0434\u043e\u0440\u043e\u0432\u044c\u044e, %' : 'Health bonus, %'}</span><input type="number" min="0" value={form.costumeBonusHp} onChange={(e) => setForm((prev) => ({ ...prev, costumeBonusHp: e.target.value }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></label><label className="flex flex-col gap-2"><span className="text-sm font-medium text-[var(--foreground-soft)]">{locale === 'RU' ? '\u0411\u043e\u043d\u0443\u0441 \u043a \u043c\u0430\u043d\u0435, %' : 'Mana bonus, %'}</span><input type="number" min="0" value={form.costumeBonusMana} onChange={(e) => setForm((prev) => ({ ...prev, costumeBonusMana: e.target.value }))} className="rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--foreground)] outline-none" /></label></div></div></div>}
       {isEdit ? (
@@ -3527,6 +3592,24 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                   clearLabel={locale === 'RU' ? '\u041e\u0447\u0438\u0441\u0442\u0438\u0442\u044c \u043f\u043e\u0438\u0441\u043a' : 'Clear search'}
                 />
               </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[var(--foreground)]">
+                <input
+                  type="checkbox"
+                  checked={includeBeta}
+                  onChange={(event) => {
+                    setLoadingList(true);
+                    setPublicItems([]);
+                    setPublicPage(null);
+                    setShowBeta(event.target.checked);
+                  }}
+                  className="h-4 w-4 accent-amber-500"
+                />
+                {t.showBeta}
+              </label>
+              <HeroInfoPopover label={t.showBeta} content={t.betaHint} />
             </div>
 
             {publicFilterOptions ? (
@@ -3750,6 +3833,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                       >
                         <div className={`aspect-square w-full overflow-hidden rounded-lg border p-[2px] transition ${previewAccentClass}`}>
                           <div className="relative h-full w-full overflow-hidden rounded-[6px] bg-[linear-gradient(180deg,rgba(59,130,246,0.18),rgba(15,23,42,0.06))]">
+                            {hero.status === 'BETA' && <HeroBetaBadge compact className="absolute right-0.5 top-0.5 z-20" />}
                             {previewImageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -3825,7 +3909,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                       onClick={() => void handleOpenPublicHero(hero)}
                       className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition hover:border-cyan-400/40 hover:bg-[var(--surface-hover)]"
                     >
-                      <div className="mb-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(180deg,rgba(59,130,246,0.18),rgba(15,23,42,0.06))] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                      <div className="relative mb-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(180deg,rgba(59,130,246,0.18),rgba(15,23,42,0.06))] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                        {hero.status === 'BETA' && <HeroBetaBadge className="absolute right-2 top-2 z-20" />}
                         {hero.imageUrl ? (
                           <div className="relative aspect-[3/4] w-full overflow-hidden">
                             <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.16),transparent_58%)]" />
@@ -3844,6 +3929,11 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                         )}
                       </div>
                       <div className="text-xl font-semibold text-[var(--foreground)] md:text-2xl">{hero.name}</div>
+                      {hero.status === 'BETA' && hero.releaseDate && (
+                        <div className="mt-1 text-sm text-[var(--foreground-soft)]">
+                          {t.expectedRelease}: {formatHeroReleaseDate(hero.releaseDate, locale)}
+                        </div>
+                      )}
                       <div className={`mt-1 w-fit rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                         hero.isCostume
                           ? 'border-violet-400/35 bg-violet-400/10 text-violet-300'
@@ -3883,6 +3973,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
           open={isPublicDetailsOpen}
           locale={locale}
           includeDrafts={isSuperAdmin && publicVisibilityFilter === 'READY_AND_DRAFT'}
+          includeBeta={includeBeta}
           heroCard={selectedPublicHero}
           heroDetails={selectedPublicHeroDetails}
           heroVariants={selectedPublicHeroVariants}
@@ -4226,6 +4317,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                 {([
                   ['DRAFT', t.adminStatusDraft],
                   ['READY', t.adminStatusReady],
+                  ['BETA', 'BETA'],
                   ['HIDDEN', t.adminStatusHidden],
                   ['ARCHIVED', t.adminStatusArchived],
                 ] as Array<[HeroStatus, string]>).map(([status, label]) => {

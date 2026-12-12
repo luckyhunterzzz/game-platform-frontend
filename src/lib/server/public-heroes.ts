@@ -1,4 +1,5 @@
 ﻿import { resolveAlternateOrigin } from '@/lib/server/site-context';
+import type { HeroStatus } from '@/lib/types/hero';
 
 export type HeroLanguage = 'RU' | 'EN';
 
@@ -9,6 +10,7 @@ export type HeroLookupItem = {
 };
 
 export type PublicHeroDetailsItem = {
+  status?: HeroStatus;
   id: number;
   slug: string;
   name: string;
@@ -144,11 +146,12 @@ export async function getHeroNames(language: HeroLanguage = 'RU'): Promise<HeroL
 export async function getHeroVariantsBySlug(
   slug: string,
   language: HeroLanguage = 'RU',
+  includeBeta = false,
 ): Promise<PublicHeroVariantsResponse | null> {
   try {
     return await fetchApiJson<PublicHeroVariantsResponse>(
-      `/api/v1/public/heroes/${slug}/variants?language=${language}`,
-      { revalidate: 1800 },
+      `/api/v1/public/heroes/${slug}/variants?language=${language}${includeBeta ? '&includeBeta=true' : ''}`,
+      { revalidate: includeBeta ? 0 : 1800 },
     );
   } catch {
     return null;
