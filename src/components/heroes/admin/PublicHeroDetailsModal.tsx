@@ -5,6 +5,8 @@ import { Flag } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import DictionaryModal from './DictionaryModal';
+import HeroBetaBadge from '../HeroBetaBadge';
+import { formatHeroReleaseDate, type HeroStatus } from '@/lib/types/hero';
 import DictionaryInlineValue from '../DictionaryInlineValue';
 import DictionaryMiniIcon from '../DictionaryMiniIcon';
 import HeroInfoPopover from './HeroInfoPopover';
@@ -23,6 +25,8 @@ const SPECIAL_SKILL_OVERLAY_MIN_HEIGHT = 180;
 const SPECIAL_SKILL_OVERLAY_MIN_VISIBLE_HEIGHT = 88;
 
 export type PublicHeroCardItem = {
+  status?: HeroStatus;
+  releaseDate?: string | null;
   id: number;
   slug: string;
   name: string;
@@ -46,6 +50,7 @@ export type PublicHeroCardItem = {
 };
 
 export type PublicHeroDetailsItem = {
+  status?: HeroStatus;
   id: number;
   slug: string;
   name: string;
@@ -73,6 +78,7 @@ export type PublicHeroDetailsItem = {
     imageUrl?: string | null;
   }>;
   costumes: Array<{
+    status?: HeroStatus;
     id: number;
     slug: string;
     name: string;
@@ -104,6 +110,7 @@ export type PublicHeroDetailsItem = {
 };
 
 export type PublicHeroVariantSummaryItem = {
+  status?: HeroStatus;
   id: number;
   slug: string;
   name: string;
@@ -125,6 +132,7 @@ type PublicHeroDetailsModalProps = {
   open: boolean;
   locale: 'RU' | 'EN';
   includeDrafts?: boolean;
+  includeBeta?: boolean;
   heroCard: PublicHeroCardItem | null;
   heroDetails: PublicHeroDetailsItem | null;
   heroVariants?: PublicHeroVariantsItem | null;
@@ -2654,6 +2662,7 @@ export default function PublicHeroDetailsModal({
   open,
   locale,
   includeDrafts = false,
+  includeBeta = false,
   heroCard,
   heroDetails,
   heroVariants = null,
@@ -2720,6 +2729,8 @@ export default function PublicHeroDetailsModal({
             costumes: 'Костюмы',
             baseHero: 'Базовый герой',
             releaseDate: 'Дата выхода',
+            expectedRelease: 'Ожидаемая дата выхода',
+            betaNotice: 'Герой проходит бета-тестирование. До выхода его изображение, характеристики и навыки могут измениться.',
             baseStats: 'Базовые статы',
             baseAttack: 'Атака',
             baseArmor: 'Броня',
@@ -2791,6 +2802,8 @@ export default function PublicHeroDetailsModal({
             costumes: 'Costumes',
             baseHero: 'Base hero',
             releaseDate: 'Release date',
+            expectedRelease: 'Expected release date',
+            betaNotice: 'This hero is in beta testing. The image, stats and skills may change before release.',
             baseStats: 'Base stats',
             baseAttack: 'Attack',
             baseArmor: 'Armor',
@@ -2916,7 +2929,8 @@ export default function PublicHeroDetailsModal({
     return () => window.clearTimeout(timeoutId);
   }, [bugReportThanksVisible]);
 
-  const releaseDate = heroDetails?.releaseDate ? formatDate(heroDetails.releaseDate, locale, t.noValue) : null;
+  const isBeta = (heroDetails?.status ?? heroCard?.status) === 'BETA';
+  const releaseDate = heroDetails?.releaseDate ? formatHeroReleaseDate(heroDetails.releaseDate, locale) : null;
   const heroCoachInfoTitle = locale === 'RU' ? 'Тренер героев' : 'Hero Coach Info';
   const visitingOutfitterInfoTitle =
     locale === 'RU' ? 'Приезжий портной' : 'Visiting Outfitter Info';
@@ -3479,6 +3493,7 @@ export default function PublicHeroDetailsModal({
 
     const url = new URL(`/heroes/share/${encodeURIComponent(currentHeroSlug)}`, window.location.origin);
     url.searchParams.set('locale', locale.toLowerCase());
+    if (isBeta) url.searchParams.set('includeBeta', 'true');
 
     try {
       await navigator.clipboard.writeText(url.toString());
@@ -3503,8 +3518,9 @@ export default function PublicHeroDetailsModal({
       ) : null}
       <div className="min-w-0 flex flex-1 items-center gap-2">
         <div className="min-w-0">
-          <div className="truncate text-[1.35rem] font-bold text-[var(--foreground)] md:text-[1.5rem]">
-            {heroDetails?.name ?? heroCard?.name ?? t.title}
+          <div className="flex items-center gap-1.5 text-[1.35rem] font-bold text-[var(--foreground)] md:text-[1.5rem]">
+            <span className="truncate">{heroDetails?.name ?? heroCard?.name ?? t.title}</span>
+            {isBeta && <HeroBetaBadge />}
           </div>
           <div className={`mt-0.5 w-fit rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
             currentHeroIsCostume
@@ -3542,14 +3558,14 @@ export default function PublicHeroDetailsModal({
     </div>
   );
 
-  const renderRelatedHeroChip = (
-    slug: string,
-    name: string,
-    key: string | number,
-    costumeIndex?: number | null,
-  ) => {
+  const renderRelatedHeroChip = ({ slug, name, id: key, costumeIndex, status }: PublicHeroVariantSummaryItem) => {
     const isCurrent = currentHeroSlug === slug;
-    const label = formatCostumeVariantName(name, costumeIndex);
+    const label = (
+      <>
+        {formatCostumeVariantName(name, costumeIndex)}
+        {status === 'BETA' && <HeroBetaBadge compact className="ml-2 align-middle" />}
+      </>
+    );
 
     if (onOpenRelatedHero) {
       return (
@@ -3668,6 +3684,12 @@ export default function PublicHeroDetailsModal({
         </div>
       ) : (
         <div className="space-y-6 text-[15px] md:text-base">
+          {isBeta && (
+            <div className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-400/10 px-4 py-3 text-sm text-[var(--foreground)]">
+              {releaseDate && <p className="font-semibold">{t.expectedRelease}: {releaseDate}</p>}
+              <p>{t.betaNotice}</p>
+            </div>
+          )}
           {bugReportThanksVisible ? (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
               {reportText.thanks}
@@ -4016,9 +4038,7 @@ export default function PublicHeroDetailsModal({
                   <div className="text-sm text-[var(--foreground-soft)]">{t.noCostumes}</div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
-                    {resolvedCostumes.map((costume) =>
-                      renderRelatedHeroChip(costume.slug, costume.name, costume.id, costume.costumeIndex),
-                    )}
+                    {resolvedCostumes.map(renderRelatedHeroChip)}
                   </div>
                 )}
 
@@ -4032,10 +4052,12 @@ export default function PublicHeroDetailsModal({
                         className="w-full rounded-2xl border border-cyan-400/30 bg-cyan-400/10 p-4 text-left text-sm text-cyan-200 transition hover:bg-cyan-400/15"
                       >
                         {relationName(heroVariants.baseHero.name, t.noValue)}
+                        {heroVariants.baseHero.status === 'BETA' && <HeroBetaBadge compact className="ml-2" />}
                       </button>
                     ) : (
                       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-strong)] p-4 text-sm text-[var(--foreground-soft)]">
                         {relationName(heroVariants.baseHero.name, t.noValue)}
+                        {heroVariants.baseHero.status === 'BETA' && <HeroBetaBadge compact className="ml-2" />}
                       </div>
                     )}
                   </div>
@@ -4166,7 +4188,7 @@ export default function PublicHeroDetailsModal({
                   locale={locale}
                   heroId={heroDetails.id}
                   heroSlug={heroDetails.slug}
-                  calculateEndpoint={`/api/v1/public/heroes/${heroDetails.slug}/stats/calculate?language=${locale}${includeDrafts ? '&includeDrafts=true' : ''}`}
+                  calculateEndpoint={`/api/v1/public/heroes/${heroDetails.slug}/stats/calculate?language=${locale}${includeDrafts ? '&includeDrafts=true' : ''}${includeBeta ? '&includeBeta=true' : ''}`}
                   rarityStars={resolvedRarityStars}
                   isCostume={heroDetails.baseHeroId != null}
                   currentCostumeIndex={
@@ -4183,7 +4205,7 @@ export default function PublicHeroDetailsModal({
                 />
               ) : null}
 
-              {releaseDate ? (
+              {!isBeta && releaseDate ? (
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-sm text-[var(--foreground)]">
                   {t.releaseDate}: {releaseDate}
                 </div>

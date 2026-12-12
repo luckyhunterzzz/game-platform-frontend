@@ -75,9 +75,10 @@ export function buildHeroesPageMetadata({
   }
 
   const heroLanguage = toHeroLanguage(locale);
-  const title = buildHeroTitle(details, heroLanguage);
+  const isBeta = details.status === 'BETA';
+  const title = `${isBeta ? '[BETA] ' : ''}${buildHeroTitle(details, heroLanguage)}`;
   const description = buildHeroDescription(details, heroLanguage);
-  const pathWithQuery = `/heroes?hero=${encodeURIComponent(slug)}`;
+  const pathWithQuery = `/heroes?hero=${encodeURIComponent(slug)}${isBeta ? '&includeBeta=true' : ''}`;
   const imageUrl = details.imageUrl ?? details.previewUrl ?? '/favicon.ico';
   const alternateOrigin = resolveAlternateOrigin(locale);
   const absoluteImageUrl =
