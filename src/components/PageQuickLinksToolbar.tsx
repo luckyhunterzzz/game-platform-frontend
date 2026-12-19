@@ -58,6 +58,11 @@ export default function PageQuickLinksToolbar({
         href: '/summons',
         imageSrc: '/home-quick-links/lottery.webp',
       },
+      {
+        label: locale === 'ru' ? 'Альянсовые войны' : 'Alliance wars',
+        href: '/alliances',
+        imageSrc: '/home-quick-links/alliance-wars.png',
+      },
     ],
     [
       locale,
@@ -78,6 +83,7 @@ export default function PageQuickLinksToolbar({
           <Link
             key={item.label}
             href={item.href}
+            aria-current={isCurrent ? 'page' : undefined}
             className={`group flex w-20 flex-col items-center rounded-2xl border bg-[var(--surface)] p-2.5 shadow-lg transition-all sm:w-32 sm:p-4 ${
               isCurrent
                 ? 'border-cyan-400/40 bg-[var(--surface-hover)]'
@@ -101,7 +107,7 @@ export default function PageQuickLinksToolbar({
             </div>
 
             <span
-              className={`text-center text-[11px] font-semibold transition sm:text-xs ${
+              className={`text-center text-[11px] font-semibold transition [overflow-wrap:anywhere] sm:text-xs ${
                 isCurrent
                   ? 'text-cyan-300'
                   : 'text-[var(--foreground-muted)] group-hover:text-blue-300'
