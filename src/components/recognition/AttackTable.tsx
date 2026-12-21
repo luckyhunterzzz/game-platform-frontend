@@ -8,6 +8,7 @@ import { useI18n } from '@/lib/i18n/i18n-context';
 import { duplicateLabel, opposite, outcomes, suggest, teamColor, type Attack, type AttackRow, type Teams, type Finding, type Review } from './war';
 
 export type Draft = Omit<AttackRow, 'score' | 'leftName' | 'rightName'> & {
+  visual?: { source: string; picture: string; uncertain: boolean };
   finding?: Finding; score: string; leftName: string; rightName: string;
   leftOcr: string | null; rightOcr: string | null;
 };
@@ -63,7 +64,11 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
     setTyping(delayed);
     updateValues(update);
   }
-  const { predicted, pending, failed } = usePreview(values, order, typing);
+  const { predicted, pending, failed, flagged } = usePreview(values, order, typing);
+  const visual = !!draft?.some(row => row.visual);
+  const [onlyReview, setOnlyReview] = useState(false);
+  const checks = values.map((row,i) => !row.team || fields.some(field => !row[field].trim()) ||
+    !!row.visual?.uncertain || !!flagged?.[i]);
   const known = new Set([...teams.BLUE.keys(), ...players.map(p => p.name)]);
   const blueNames = [...known];
   const options = { BLUE: new Set(known), RED: new Set(teams.RED.keys()) };
@@ -94,6 +99,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
       if (i !== index) return item;
       const team = item.team ? opposite(item.team) : 'BLUE';
       const next = { ...item, team, finding: undefined };
+      next.leftPattern = next.rightPattern = null;
       if (alliance) {
         const blue = team === 'BLUE' ? 'leftName' : 'rightName';
         const red = team === 'BLUE' ? 'rightName' : 'leftName';
@@ -131,6 +137,10 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
 
   return (
     <fieldset disabled={saving} className={`flex min-w-0 flex-col ${panel}`}>
+      {visual && <label className="flex items-center gap-2 px-4 pt-2 text-sm">
+        <input type="checkbox" checked={onlyReview} onChange={e => setOnlyReview(e.target.checked)} />
+        {ru ? 'Только сомнительные' : 'Review only'} · {checks.filter(Boolean).length} / {values.length}
+      </label>}
       {order && <div role="status" className="min-h-5 px-4 text-xs text-[var(--foreground-soft)]">
         {pending && (ru ? 'Пересчитываем исходы…' : 'Updating outcomes…')}
         {failed && (ru ? 'Предпросмотр недоступен. Проверьте данные и версию истории.' : 'Preview unavailable. Check your entries and history version.')}
@@ -154,8 +164,16 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
             </tr>
           </thead>
           <tbody>
-            {values.map((row, index) => (
+            {values.map((row, index) => onlyReview && !checks[index] ? null : (
               <Fragment key={index}>
+              {row.visual && <tr><td colSpan={3} className="px-2 pt-2">
+                <div className="text-xs text-[var(--foreground-soft)]">{row.visual.source}
+                  {checks[index] && <span className="ml-2 text-[var(--warning-text)]">{row.visual.uncertain || row.score === ''
+                    ? (ru ? 'Сверьте очки' : 'Check score') : (ru ? 'Сверьте исход' : 'Check outcome')}</span>}
+                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={row.visual.picture} alt={row.visual.source} className="mx-auto w-full max-w-3xl rounded" />
+              </td></tr>}
               <tr className="border-t border-[var(--border)] focus-within:bg-[var(--surface-hover)]">
                 {fields.map(field => {
                   const numeric = field === 'score';
@@ -205,7 +223,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
                 })}
               </tr>
               {alliance && <tr><td colSpan={3} className="px-2 pb-2">
-                {warning(row, index)}
+                {!visual && warning(row, index)}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-[var(--foreground-soft)]">#{index + 1}</span>
                   <button type="button" className="p-1 disabled:opacity-30" disabled={!index} onClick={() => move(index, -1)}
@@ -257,7 +275,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-3 py-2">
         <span className="text-xs text-[var(--foreground-soft)]">{ru ? '● Сменить цвет' : '● Switch team'}</span>
-        <button type="button" disabled={!canSave || missing > 0 || (!values.length && !allowEmpty) || !rows} onClick={save}
+        <button type="button" disabled={!canSave || missing > 0 || (!values.length && !allowEmpty) || !rows || (visual && (pending || failed))} onClick={save}
           className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {next ? (ru ? 'Сохранить и далее →' : 'Save and next →') : editing || alliance ? (ru ? 'Сохранить' : 'Save') : (ru ? 'В историю' : 'Confirm')} · {values.length}
         </button>
