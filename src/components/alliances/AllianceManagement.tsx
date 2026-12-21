@@ -8,9 +8,9 @@ import { useApi } from '@/lib/use-api';
 import { useI18n } from '@/lib/i18n/i18n-context';
 import { ALLIANCES_API, type Alliance } from './alliance';
 
-type Account = { userId: string; username: string | null };
+type Account = { userId: string; nickname?: string | null };
 type Member = Account & { role: Alliance['role'] };
-type Application = { id: string; message?: string | null; submittedAt: string };
+type Application = { id: string; nickname?: string | null; message?: string | null; submittedAt: string };
 type Props = { alliance: Alliance; roles: Record<Alliance['role'], string> };
 
 const button = 'rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium hover:border-blue-500 disabled:opacity-50';
@@ -21,10 +21,13 @@ const row = 'flex flex-wrap items-center justify-between gap-3 border-b border-[
 export default function AllianceManagement({ alliance, roles }: Props) {
   const { locale } = useI18n();
   const ru = locale === 'ru';
-  const { userId, displayName, userEmail } = useAuth();
+  const { userId } = useAuth();
+  const [myName, setMyName] = useState(alliance.nickname);
+  const [editing, setEditing] = useState<Account | null>(null);
   function accountLabel(account: Account) {
-    if (account.userId === userId) return account.username || (displayName !== userId && displayName) || userEmail || (ru ? 'Вы' : 'You');
-    return account.username || (ru ? 'Участник ' : 'Member ') + account.userId.slice(0, 6);
+    if (account.nickname) return account.nickname;
+    if (account.userId === userId) return ru ? 'Вы' : 'You';
+    return (ru ? 'Участник ' : 'Member ') + account.userId.slice(0, 6);
   }
   const router = useRouter();
   const { apiJson, apiPatchJson, apiDeleteVoid } = useApi();
@@ -56,6 +59,41 @@ export default function AllianceManagement({ alliance, roles }: Props) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function saveName() {
+    const nickname = editing?.nickname?.trim();
+    if (!editing || !nickname || busy) return;
+    const target = editing.userId;
+    setBusy(true);
+    setError(false);
+    try {
+      await apiPatchJson<{ nickname: string }, void>(base + '/members/' + target + '/nickname', { nickname });
+      if (target === userId) setMyName(nickname);
+      setData(current => current && ({ ...current, members: current.members.map(m =>
+        m.userId === target ? { ...m, nickname } : m) }));
+      setEditing(null);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function nameEditor(account: Account) {
+    if (editing?.userId !== account.userId) return (
+      <button type="button" className={button} disabled={busy} onClick={() => setEditing(account)}>
+        {account.nickname ? (ru ? 'Изменить ник' : 'Edit name') : (ru ? 'Указать ник' : 'Set name')}
+      </button>
+    );
+    return <form autoComplete="off" className="flex flex-wrap items-center gap-2"
+      onSubmit={event => { event.preventDefault(); void saveName(); }}>
+      <input required maxLength={128} disabled={busy} aria-label={ru ? 'Игровой ник' : 'In-game name'}
+        className="min-w-0 max-w-full rounded-lg border border-[var(--border)] bg-[var(--input-bg)] p-2"
+        value={editing.nickname ?? ''} onChange={e => setEditing({ ...account, nickname: e.target.value })} />
+      <button className={button} disabled={busy || !editing.nickname?.trim()}>{ru ? 'Сохранить' : 'Save'}</button>
+      <button type="button" className={button} disabled={busy} onClick={() => setEditing(null)}>{ru ? 'Отмена' : 'Cancel'}</button>
+    </form>;
   }
 
   function decide(id: string, accept: boolean) {
@@ -91,6 +129,10 @@ export default function AllianceManagement({ alliance, roles }: Props) {
   return (
     <div className="mt-6 border-t border-[var(--border)] pt-5" aria-busy={busy}>
       <div className="flex flex-wrap justify-between gap-2">
+        {alliance.role === 'OBSERVER' && userId && <div className="flex flex-wrap items-center gap-2">
+          <bdi className="[overflow-wrap:anywhere]">{myName || (ru ? 'Мой игровой ник' : 'My in-game name')}</bdi>
+          {nameEditor({ userId, nickname: myName })}
+        </div>}
         {alliance.role !== 'OBSERVER' && (
           <button className={button} disabled={busy} aria-expanded={open} onClick={() => {
             setOpen(!open);
@@ -115,6 +157,7 @@ export default function AllianceManagement({ alliance, roles }: Props) {
             {data.requests.map(request => (
               <li key={request.id} className={row}>
                 <div className="min-w-0 [overflow-wrap:anywhere]">
+                  {request.nickname && <bdi className="block font-semibold">{request.nickname}</bdi>}
                   <bdi className="whitespace-pre-wrap">{request.message || (ru ? 'Без сообщения' : 'No message')}</bdi>
                   <p className="text-sm text-[var(--foreground-soft)]">{new Date(request.submittedAt).toLocaleDateString(locale)}</p>
                 </div>
@@ -130,9 +173,10 @@ export default function AllianceManagement({ alliance, roles }: Props) {
             {data.members.map(member => (
               <li key={member.userId} className={row}>
                 <div className="min-w-0 [overflow-wrap:anywhere]">
-                  <bdi>{accountLabel(member)}</bdi>
+                  <bdi>{accountLabel(member)}</bdi>{member.userId === userId && (ru ? ' (вы)' : ' (you)')}
                   <p className="text-sm text-[var(--foreground-soft)]">{roles[member.role]}</p>
                 </div>
+                {nameEditor(member)}
                 {owner && member.role !== 'OWNER' && (
                   <div className="flex flex-wrap gap-2">
                     <button className={button} disabled={busy} onClick={() => changeRole(member)}>

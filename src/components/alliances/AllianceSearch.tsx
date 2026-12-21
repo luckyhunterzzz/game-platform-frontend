@@ -15,6 +15,7 @@ export default function AllianceSearch() {
   const { apiJson, apiPostJson } = useApi();
   const [applying, setApplying] = useState('');
   const [message, setMessage] = useState('');
+  const [nickname, setNickname] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [results, setResults] = useState<Results | null>(null);
@@ -42,7 +43,8 @@ export default function AllianceSearch() {
     setBusy(true);
     setError(false);
     try {
-      await apiPostJson<{message: string}, void>(`${ALLIANCES_API}/${id}/requests`, { message: message.trim() });
+      await apiPostJson<{nickname: string; message: string}, void>(`${ALLIANCES_API}/${id}/requests`,
+        { nickname: nickname.trim(), message: message.trim() });
       setApplying('');
       setMessage('');
       setResults({ ...results, items: results.items.map(item => item.id === id ? { ...item, pending: true } : item) });
@@ -75,13 +77,18 @@ export default function AllianceSearch() {
             : item.pending ? <span className="text-sm" role="status">{ru ? 'Заявка отправлена' : 'Request sent'}</span>
             : applying === item.id ? <form className="w-full space-y-2" autoComplete="off"
               onSubmit={event => { event.preventDefault(); void apply(item.id); }}>
+              <label className="block text-sm">{ru ? 'Игровой ник' : 'In-game name'}
+                <input required autoComplete="off" maxLength={128} disabled={busy} value={nickname}
+                  className="mt-2 block w-full rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-3"
+                  onChange={event => setNickname(event.target.value)} />
+              </label>
               <label className="block text-sm">{ru ? 'Сообщение руководству альянса (необязательно)' : 'Message to alliance managers (optional)'}
                 <textarea className="mt-2 block w-full rounded-xl border border-[var(--border)] bg-[var(--input-bg)] p-3"
-                  placeholder={ru ? 'Укажите свой игровой ник' : 'Your in-game name'} maxLength={200} disabled={busy}
+                  maxLength={200} disabled={busy}
                   value={message} onChange={event => setMessage(event.target.value)} />
               </label>
               <div className="flex items-center gap-2">
-                <button className={button} disabled={busy}>{ru ? 'Отправить' : 'Send'}</button>
+                <button className={button} disabled={busy || !nickname.trim()}>{ru ? 'Отправить' : 'Send'}</button>
                 <button type="button" className={button} disabled={busy} onClick={() => setApplying('')}>{ru ? 'Отмена' : 'Cancel'}</button>
                 <span className="ml-auto text-xs">{message.length}/200</span>
               </div>

@@ -3486,15 +3486,11 @@ export default function PublicHeroDetailsModal({
             <span className="truncate">{heroDetails?.name ?? heroCard?.name ?? t.title}</span>
             {isBeta && <HeroBetaBadge />}
           </div>
-          <div className={`mt-0.5 w-fit rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-            currentHeroIsCostume
-              ? 'border-violet-400/35 bg-violet-400/10 text-violet-300'
-              : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
-          }`}>
-            {currentHeroIsCostume
-              ? (locale === 'RU' ? 'Костюмная версия' : 'Costume version')
-              : (locale === 'RU' ? 'Базовый герой' : 'Base hero')}
-          </div>
+          {currentHeroIsCostume && (
+            <div className="mt-0.5 w-fit rounded-full border border-violet-400/35 bg-violet-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+              {locale === 'RU' ? 'Костюмная версия' : 'Costume version'}
+            </div>
+          )}
         </div>
         {currentHeroSlug ? (
           <div className="relative inline-flex shrink-0">
