@@ -17,7 +17,7 @@ function input(row: Draft | AttackRow) {
   };
 }
 
-type Response = { key: string; outcomes?: Outcome[] };
+type Response = { key: string; outcomes?: Outcome[]; review?: boolean[] };
 
 export function usePreview(rows: Draft[], order: Order | undefined, typing: boolean) {
   const { apiJson } = useApi();
@@ -43,7 +43,8 @@ export function usePreview(rows: Draft[], order: Order | undefined, typing: bool
       try {
         const result = await apiJson<Preview>(path, { method: 'POST', body, signal,
           headers: { 'Content-Type': 'application/json' } });
-        if (!signal.aborted) setLast({ key, outcomes: result.attacks.map(a => a.outcome ?? 'UNKNOWN') });
+        if (!signal.aborted) setLast({ key, outcomes: result.attacks.map(a => a.outcome ?? 'UNKNOWN'),
+          review: result.attacks.map(a => !!a.estimate?.needsReview || a.outcome === 'UNKNOWN') });
       } catch {
         if (!signal.aborted) setLast({ key });
       }
@@ -54,6 +55,7 @@ export function usePreview(rows: Draft[], order: Order | undefined, typing: bool
   const current = last?.key === key ? last : undefined;
   return {
     predicted: matches ? initial.attacks.map(a => a.outcome) : current?.outcomes ?? [],
+    flagged: last?.review,
     pending: request && !current,
     failed: request && !!current && !current.outcomes,
   };

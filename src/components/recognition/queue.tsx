@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PercentCrop } from 'react-image-crop';
 import type { Draft } from './AttackTable';
+import { missingNumbers, sortFiles, type FileOrder } from './fileOrder';
 import type { AttackRow, Review } from './war';
 
 export type Result = { rawText: string; rows: AttackRow[]; review?: Review; processingTimeMs: number; width: number; height: number };
 export type Batch = {
+  order?: FileOrder;
   files: File[]; index: number; saved: number; skipped: number[];
   crop: PercentCrop; whole: boolean; newest: boolean; prepend: boolean;
   result?: Result; draft?: Draft[]; revision?: string;
@@ -50,14 +52,9 @@ export async function persistBatch(key: string, batch: Batch | null, replaceFile
     } else {
       const { files, index, saved, skipped, crop, whole, newest, prepend, revision } = batch;
       if (replaceFiles) store.put(files, key + ':files');
-      store.put({ index, saved, skipped, crop, whole, newest, prepend, revision, pendingOnly: true }, key);
+      store.put({ index, saved, skipped, crop, whole, newest, prepend, revision, order: batch.order, pendingOnly: true }, key);
     }
   });
-}
-
-export function sortFiles(files: File[], byName = false) {
-  const compare = new Intl.Collator(undefined, { numeric: true });
-  return [...files].sort((a, b) => (byName ? 0 : a.lastModified - b.lastModified) || compare.compare(a.name, b.name));
 }
 
 function Thumbnail({ file }: { file: File }) {
@@ -72,7 +69,7 @@ function Thumbnail({ file }: { file: File }) {
 }
 
 export function QueueStrip({ batch, ru, locked, reorder, clear, skip }: {
-  batch: Batch; ru: boolean; locked: boolean; reorder: (files: File[]) => void;
+  batch: Batch; ru: boolean; locked: boolean; reorder: (files: File[], order: FileOrder) => void;
   clear: () => void; skip: () => void;
 }) {
   const { files, index } = batch;
@@ -81,10 +78,9 @@ export function QueueStrip({ batch, ru, locked, reorder, clear, skip }: {
     if (locked || batch.result || from < 0 || to < 0 || to >= files.length) return;
     const next = [...files];
     next.splice(to, 0, ...next.splice(from, 1));
-    reorder(next);
+    reorder(next, 'manual');
   };
-  const rest = files;
-  const change = reorder;
+  const gaps = missingNumbers(files);
   const active = files[0];
   const total = index + files.length;
   const strip = useRef<HTMLDivElement>(null);
@@ -108,7 +104,7 @@ export function QueueStrip({ batch, ru, locked, reorder, clear, skip }: {
         onDragOver={e => e.preventDefault()} onDrop={e => { if (drag != null) { e.stopPropagation(); move(drag, i); } }}
         className={`w-24 shrink-0 rounded-xl border p-1.5 text-xs ${i === 0 ? 'border-blue-500 bg-blue-500/10' : 'border-[var(--border)]'}`}>
         <Thumbnail file={file} />
-        <p className="truncate">#{index + i + 1} {file.name}</p>
+        <p className="break-all">#{index + i + 1} {file.name}</p>
         {!batch.result && <div className="flex justify-around">
           <button type="button" disabled={i === 0} className="px-2 disabled:opacity-20" onClick={() => move(i, i-1)}>←</button>
           <button type="button" disabled={i === files.length - 1} className="px-2 disabled:opacity-20" onClick={() => move(i, i+1)}>→</button>
@@ -117,13 +113,16 @@ export function QueueStrip({ batch, ru, locked, reorder, clear, skip }: {
     </div>
     {active && <p className="break-all text-xs">{active.name} · {new Date(active.lastModified).toLocaleString(ru ? 'ru' : 'en')}</p>}
     <div className="flex flex-wrap gap-3 text-[var(--accent-text)]">
-      {!batch.result && rest.length > 1 && <>
-        <button onClick={() => change(sortFiles(rest))}>{ru ? 'По дате изменения' : 'By modification time'}</button>
-        <button onClick={() => change(sortFiles(rest, true))}>{ru ? 'По имени' : 'By name'}</button>
-        <button onClick={() => change(rest.reverse())}>{ru ? 'Развернуть' : 'Reverse'}</button>
+      {!batch.result && files.length > 1 && <>
+        <button aria-pressed={batch.order === 'name'} className="aria-pressed:underline" onClick={() => reorder(sortFiles(files), 'name')}>{ru ? 'По имени' : 'By name'}</button>
+        <button aria-pressed={batch.order === 'date'} className="aria-pressed:underline" onClick={() => reorder(sortFiles(files, 'date'), 'date')}>{ru ? 'По дате изменения' : 'By modification time'}</button>
+        <button onClick={() => reorder([...files].reverse(), 'manual')}>{ru ? 'Развернуть' : 'Reverse'}</button>
       </>}
       {active && <button onClick={skip}>{ru ? 'Пропустить' : 'Skip'}</button>}
       <button className="ml-auto text-[var(--danger-text)]" onClick={clear}>{ru ? 'Удалить очередь' : 'Clear queue'}</button>
     </div>
+    {!!gaps.length && <p role="status" className="break-words rounded-lg bg-amber-500/10 p-2 text-[var(--warning-text)]">
+      {ru ? 'Проверьте очередь. Пропущены номера' : 'Check the queue for missing numbers'} · {gaps.join(', ')}
+    </p>}
   </fieldset>;
 }

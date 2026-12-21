@@ -4,7 +4,8 @@ import { ImageUp, LoaderCircle, RotateCcw, ScanText, TextAlignStart, ZoomIn, Zoo
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { ask } from '../alliances/ask';
-import { QueueStrip, sortFiles, persistBatch, restoreBatch, type Batch } from './queue';
+import { QueueStrip, persistBatch, restoreBatch, type Batch } from './queue';
+import { sortFiles } from './fileOrder';
 import type { Draft } from './AttackTable';
 import type { Preview } from './preview';
 import type { RosterEntry } from './NicknameField';
@@ -14,6 +15,7 @@ import { useI18n } from '@/lib/i18n/i18n-context';
 import { ApiError, useApi } from '@/lib/use-api';
 import { cropScreenshot, pixelBounds, type ImageSize } from './cropScreenshot';
 import AttackTable from './AttackTable';
+import { GroupReview, scanBatch, type VisualBatch } from './VisualBatch';
 import WarSummary from './WarSummary';
 import WarLedger from '../alliances/WarLedger';
 import { duplicateLabel, roster, type Attack, type AttackRow, type War, type Review, type Team } from './war';
@@ -42,6 +44,7 @@ async function repeatedFiles(previous: File[], incoming: File[]) {
 }
 
 type ScanResult = {
+  visual?: VisualBatch;
   preview?: Preview;
   prepend?: boolean;
   review?: Review;
@@ -106,7 +109,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   const [ready, setReady] = useState(!key);
   const [storageError, setStorageError] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const canDrop = !!key && ready && !editing && !saving && !scanning;
+  const [progress,setProgress] = useState(0);
+  const canDrop = !!key && ready && !editing && !saving && !scanning && !result?.visual;
   const [draft, setDraft] = useState<Draft[]>();
   const lastFiles = useRef<File[] | undefined>(undefined);
   const restored = useRef<Batch | null>(null);
@@ -147,10 +151,10 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
       .catch(() => { lastFiles.current = undefined; setStorageError(true); });
   }, [batch, key, ready, war, crop, whole, newest, prepend]);
 
-  async function advance(count: number, revision = war?.revision) {
+  async function advance(count: number, revision = war?.revision, consumed = 1) {
     if (!batch) return;
-    const index = batch.index + 1;
-    const remaining = { ...batch, files: batch.files.slice(1), index, saved: batch.saved + count,
+    const index = batch.index + consumed;
+    const remaining = { ...batch, files: batch.files.slice(consumed), index, saved: batch.saved + count,
       crop, whole, newest, prepend, revision, draft: undefined, result: undefined,
       skipped: count ? batch.skipped : [...batch.skipped, batch.index] };
     setBatch(remaining);
@@ -166,7 +170,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   }
 
   async function enqueue(files: File[]) {
-    if (!files.length || !ready || scanning || saving || editing || readOnly) return;
+    if (!files.length || !ready || scanning || saving || editing || readOnly || result?.visual) return;
     if (!key) { selectFile(files[0]); return; }
     if (files.some(f => !['image/png', 'image/jpeg'].includes(f.type) || !f.size || f.size > MAX_FILE_SIZE)) {
       setError(ru ? 'Выберите PNG или JPEG до 5 МБ каждый.' : 'Choose PNG or JPEG files up to 5 MB each.');
@@ -185,10 +189,11 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
     if (repeated.length && !await ask(ru, (ru ? 'Эти скриншоты уже есть в очереди. Добавить повторно?\n' : 'These screenshots are already in the queue. Add again?\n') +
         repeated.slice(0, 5).map(f => f.name).join('\n'))) return;
     const base = batch ?? { files: [], index: 0, saved: 0, skipped: [], newest, prepend, crop, whole };
-    const all = [...base.files, ...sorted];
-    setBatch({ ...base, files: all });
+    const order = !base.files.length ? 'name' : batch?.order ?? 'manual';
+    const all = sortFiles([...base.files, ...sorted], result ? 'manual' : order);
+    setBatch({ ...base, files: all, order: result ? 'manual' : order });
     setShowScanner(true);
-    if (!base.files.length) { openFile(all[0]); setAdded(0); }
+    if (base.files[0] !== all[0]) { openFile(all[0]); setAdded(0); }
   }
 
   useEffect(() => {
@@ -299,7 +304,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         await persistBatch(key, { ...batch, crop, whole, newest, prepend, revision: war.revision }, true)
           .catch(() => setStorageError(true));
       }
-      const updated = await apiPutJson<War, War>(historyPath, {
+      const visual = append && result?.visual;
+      const updated = await apiPutJson<War, War>(visual ? historyPath + '?learn=true' : historyPath, {
         revision: war.revision,
         ...(warPath ? { newestFirst: newest } : {}),
         attacks: combined.map(row => {
@@ -308,7 +314,9 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           delete clean.outcome;
           if (warPath) {
             clean.leftOcr = clean.rightOcr = null;
-            clean.leftPattern = clean.rightPattern = null;
+            if (!visual) clean.leftPattern = clean.rightPattern = null;
+            else if (clean.team === 'BLUE') clean.rightPattern = null;
+            else clean.leftPattern = null;
           }
           return clean;
         }),
@@ -318,7 +326,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
       setAdded(append ? attacks.length : 0);
       if (append) {
         setResult(null);
-        if (batch) await advance(attacks.length, updated.revision);
+        if (batch) await advance(attacks.length, updated.revision, visual ? visual.count : 1);
         else if (warPath) {
           setSource(null);
           setSize(null);
@@ -380,6 +388,31 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
       return;
     }
     setSource({ file, url: URL.createObjectURL(file) });
+  }
+
+  async function processQueue() {
+    if (!batch || !warPath || !size || request.current || result) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setScanning(true);
+    setError('');
+    setAdded(0);
+    const start = performance.now();
+    let page = 1;
+    try {
+      const visual = await scanBatch(batch.files, warPath, whole ? INITIAL_CROP : crop, apiPostFormData,
+        controller.signal, n => { page = n; setProgress(n); });
+      setDraft(undefined);
+      setScanNumber(n => n+1);
+      setResult({ ...size, visual, rawText: '', rows: [], processingTimeMs: Math.round(performance.now()-start) });
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(batch.files[page-1].name + ' · ' +
+        (reason instanceof Error ? reason.message : ru ? 'Проверьте рамку' : 'Check selection'));
+    } finally {
+      request.current = null;
+      setProgress(0);
+      setScanning(false);
+    }
   }
 
   async function scan() {
@@ -483,8 +516,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         className="mb-4 block w-full rounded-xl border-2 border-dashed border-[var(--border)] p-6 text-sm text-[var(--foreground-soft)] hover:border-blue-500">
         {ru ? 'Перетащите скриншоты сюда или вставьте из буфера · Ctrl+V' : 'Drop screenshots here or paste · Ctrl+V'}
       </button>}
-      {showScanner && batch && war && !editing && <QueueStrip batch={{ ...batch, result: result ?? undefined }} ru={ru} locked={saving || scanning}
-        reorder={files => { setBatch({ ...batch, files }); openFile(files[0]); }}
+      {showScanner && batch && war && !editing && <QueueStrip batch={{ ...batch, result: result ?? undefined }} ru={ru} locked={saving || scanning || !!result?.visual}
+        reorder={(files, order) => { setBatch({ ...batch, files, order }); openFile(files[0]); }}
         clear={async () => {
           if (!await ask(ru, ru ? 'Удалить локальную очередь и черновик? Сохранённые атаки останутся в войне.' : 'Clear local files and draft? Saved attacks will stay.')) return;
           setBatch(null); openFile(); setAdded(0); setNewest(!!war.newestFirst); setPrepend(false);
@@ -531,23 +564,31 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           {ru ? 'Выделите строки атак. Проверьте имена, очки и цвета перед сохранением.' : 'Select attack rows. Check names, scores and team colors before saving.'}
         </p> : <h1 className="text-2xl font-bold">{ru ? 'Текст со скриншота' : 'Screenshot to text'}</h1>}
         <div className="flex flex-wrap items-center gap-3">
-          {source && (
+          {warPath && batch && !!batch.files.length && !result && <button type="button"
+            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            disabled={!size || scanning || saving || stale} onClick={processQueue}>
+            {progress ? `${progress} / ${batch.files.length}`
+              : batch.files.length === 1 ? (ru ? 'Распознать' : 'Scan')
+              : (ru ? 'Обработать все' : 'Scan all') + ` (${batch.files.length})`}
+          </button>}
+          {progress > 0 && <button type="button" onClick={() => request.current?.abort()}>{ru ? 'Остановить' : 'Stop'}</button>}
+          {source && !result?.visual && (
             <button type="button" disabled={scanning || saving} onClick={() => input.current?.click()}
               className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-medium hover:bg-[var(--surface-hover)] disabled:opacity-50">
               {key ? (ru ? 'Добавить файлы' : 'Add files') : (ru ? 'Заменить' : 'Replace')}
             </button>
           )}
-          <button type="button" onClick={scan} disabled={!source || !area?.width || !area.height || scanning || saving}
+          {!warPath && <button type="button" onClick={scan} disabled={!source || !area?.width || !area.height || scanning || saving}
             className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition enabled:hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
             {scanning ? <LoaderCircle size={18} className="animate-spin" /> : <ScanText size={18} />}
             {scanning ? (ru ? 'Распознаём…' : 'Scanning…') : (ru ? 'Распознать' : 'Scan')}
-          </button>
+          </button>}
         </div>
       </div>
       {error && <p role="alert" className="mb-4 text-sm text-[var(--danger-text)]">{error}</p>}
 
-      <div className={`grid overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${warPath ? 'lg:grid-cols-[40%_60%]' : 'md:grid-cols-2'}`}>
-        <div className="min-w-0 border-b border-[var(--border)] md:border-r md:border-b-0">
+      <div className={`grid overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${result?.visual ? '' : warPath ? 'lg:grid-cols-[40%_60%]' : 'md:grid-cols-2'}`}>
+        <div hidden={!!result?.visual} className="min-w-0 border-b border-[var(--border)] md:border-r md:border-b-0">
           <div className="flex min-h-14 flex-wrap items-center justify-between gap-1 border-b border-[var(--border)] px-3 py-1">
             {source ? (
               <>
@@ -625,22 +666,21 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
               className="text-xs text-[var(--foreground-soft)] hover:underline">
               {ru ? 'Отменить' : 'Discard'}
             </button>}
-            {result && <span className="text-xs text-[var(--foreground-soft)]">
+            {result?.visual ? <span className="text-xs">{ru ? 'Скриншотов' : 'Screenshots'} · {result.visual.count}</span> : result && <span className="text-xs text-[var(--foreground-soft)]">
               {result.width} × {result.height} · {result.processingTimeMs} {ru ? 'мс' : 'ms'}
             </span>}
           </div>
-          {result && (war || historyError) ? (
-            <AttackTable players={players} key={scanNumber} rows={result.rows} rawText={result.rawText} panel={panel} teams={teams} alliance={!!warPath} review={result.review}
-              draft={draft} onDraft={batch ? saveDraft : undefined} next={!!batch && batch.files.length > 1}
+          {result?.visual && !draft ? <GroupReview data={result.visual} ru={ru} panel="h-[72svh] min-h-[30rem]" confirm={setDraft} />
+          : result && (war || historyError) ? (
+            <AttackTable players={players} key={scanNumber} rows={result.rows} rawText={result.rawText} panel={result.visual ? 'h-[72svh] min-h-96' : panel} teams={teams} alliance={!!warPath} review={result.review}
+              draft={draft} onDraft={batch ? saveDraft : undefined} next={!result.visual && !!batch && batch.files.length > 1}
               order={warPath && war ? { path: historyPath + '/preview', revision: war.revision, newest, prepend,
                 replace: false, initial: result.preview && { ...result.preview, prepend: !!result.prepend } } : undefined}
               saving={saving || scanning} canSave={!!war && !stale} onSave={rows => saveHistory(rows, true)} />
           ) : added > 0 ? (
             <div role="status" className={`flex flex-col items-center justify-center gap-3 text-center ${panel}`}>
               <p className="text-[var(--success-text)]">{ru ? `Добавлено атак в историю — ${added}` : `Added ${added} attacks to history`}</p>
-              {source && batch ? <button type="button" onClick={scan} disabled={scanning || !size} className="text-[var(--accent-text)]">
-                {ru ? 'Распознать №' : 'Scan #'}{batch.index + 1}
-              </button> : <button type="button" onClick={() => input.current?.click()} className="text-[var(--accent-text)] hover:underline">
+              {!source && <button type="button" onClick={() => input.current?.click()} className="text-[var(--accent-text)] hover:underline">
                 {ru ? 'Выбрать следующий скриншот' : 'Choose next screenshot'}
               </button>}
             </div>
