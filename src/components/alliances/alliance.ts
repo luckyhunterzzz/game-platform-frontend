@@ -1,6 +1,7 @@
 export const ALLIANCES_API = '/api/v1/public/alliances';
 
 export type Alliance = {
+  nickname?: string | null;
   id: string;
   name: string;
   slug: string;

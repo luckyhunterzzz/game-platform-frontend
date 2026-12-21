@@ -3934,15 +3934,11 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                           {t.expectedRelease}: {formatHeroReleaseDate(hero.releaseDate, locale)}
                         </div>
                       )}
-                      <div className={`mt-1 w-fit rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                        hero.isCostume
-                          ? 'border-violet-400/35 bg-violet-400/10 text-violet-300'
-                          : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
-                      }`}>
-                        {hero.isCostume
-                          ? (locale === 'RU' ? 'Костюмная версия' : 'Costume version')
-                          : (locale === 'RU' ? 'Базовый герой' : 'Base hero')}
-                      </div>
+                      {hero.isCostume && (
+                        <div className="mt-1 w-fit rounded-full border border-violet-400/35 bg-violet-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-300">
+                          {locale === 'RU' ? 'Костюмная версия' : 'Costume version'}
+                        </div>
+                      )}
                       <div className="mt-3 space-y-1 text-xs text-[var(--foreground-soft)]">
                         <div>{t.element}: {hero.elementName}</div>
                         <div>{t.rarity}: {hero.rarityName} ({hero.rarityStars}*)</div>
