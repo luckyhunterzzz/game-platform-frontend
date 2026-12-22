@@ -9,6 +9,7 @@ import {
   verifyBffSession,
 } from '@/lib/bff-auth';
 import { useRuntimeConfig } from '@/lib/runtime-config/context';
+import { invalidateHeroDictionaries } from '@/lib/hero-dictionaries';
 import type { ErrorResponse } from '@/lib/types/publication';
 
 export type ApiFetchResult = {
@@ -79,18 +80,20 @@ export function useApi() {
           res = await performRequest();
         }
 
-        if (isGatewayRequest && res.status === 401) {
+        if (isGatewayRequest && res.status === 401 && !init.signal?.aborted) {
           clearCsrfToken(apiBaseUrl);
           const verifiedSession = await verifyBffSession(apiBaseUrl);
+          init.signal?.throwIfAborted();
 
           if (verifiedSession?.authenticated && !isUnsafeMethod(init.method)) {
             headers.set('X-Request-Id', crypto.randomUUID());
             res = await performRequest();
-          } else if (verifiedSession && !verifiedSession.authenticated) {
+          } else if (verifiedSession?.authenticated === false) {
             notifyAuthenticationRequired();
           }
         }
       } catch (error) {
+        init.signal?.throwIfAborted();
         const apiHost = (() => {
           try {
             return new URL(apiBaseUrl).host;
@@ -104,6 +107,13 @@ export function useApi() {
           0,
           error,
         );
+      }
+
+      if (isGatewayRequest && (
+        res.status === 401 ||
+        (res.ok && isUnsafeMethod(init.method) && requestUrl.pathname.includes('/api/v1/admin/heroes'))
+      )) {
+        invalidateHeroDictionaries();
       }
 
       const body = await res.text();
