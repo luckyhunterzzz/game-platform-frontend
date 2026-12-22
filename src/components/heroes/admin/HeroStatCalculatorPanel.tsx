@@ -15,17 +15,6 @@ type HeroVariantSummary = {
   costumeIndex?: number | null;
 };
 
-type HeroVariantsResponse = {
-  currentHero: {
-    id: number;
-    slug: string;
-    name: string;
-    baseHeroId?: number | null;
-  };
-  baseHero: HeroVariantSummary;
-  costumes: HeroVariantSummary[];
-};
-
 type HeroStatBlockResponse = {
   attack: number;
   armor: number;
@@ -165,16 +154,14 @@ export default function HeroStatCalculatorPanel({
   baseArmor,
   baseHp,
   basePower,
-  costumes = [],
+  costumes,
   troopOptions = [],
 }: HeroStatCalculatorPanelProps) {
-  const { apiJson, apiPostJson } = useApi();
+  const { apiPostJson } = useApi();
   const [stageCode, setStageCode] = useState<EvolutionStageCode>('ASCENSION_4_80');
   const [emblemPathType, setEmblemPathType] = useState<EmblemPathType | null>(null);
   const [includeMasterEmblems, setIncludeMasterEmblems] = useState(false);
   const [selectedCostumeHeroId, setSelectedCostumeHeroId] = useState<number | null>(null);
-  const [costumeOptions, setCostumeOptions] = useState<HeroVariantSummary[]>(sortCostumes(costumes));
-  const [loadingCostumes, setLoadingCostumes] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<HeroStatCalculationResponse | null>(null);
@@ -210,7 +197,6 @@ export default function HeroStatCalculatorPanel({
             defense: 'В защиту',
             masterEmblems: 'Мастер эмблемы',
             loading: 'Считаем статы...',
-            loadingCostumes: 'Загружаем костюмы...',
             unavailable: 'Для расчета нужны базовые статы героя.',
             attack: 'Атака',
             armor: 'Броня',
@@ -230,7 +216,6 @@ export default function HeroStatCalculatorPanel({
             defense: 'Defense',
             masterEmblems: 'Master emblems',
             loading: 'Calculating stats...',
-            loadingCostumes: 'Loading costumes...',
             unavailable: 'Base hero stats are required for calculation.',
             attack: 'Attack',
             armor: 'Armor',
@@ -241,14 +226,11 @@ export default function HeroStatCalculatorPanel({
     [locale, rarityStars],
   );
 
-  useEffect(() => {
-    const sortedCostumes = sortCostumes(costumes);
-    const nextCostumeOptions =
-      isCostume && currentCostumeIndex != null
-        ? sortedCostumes.filter((costume) => (costume.costumeIndex ?? 0) > currentCostumeIndex)
-        : sortedCostumes;
-
-    setCostumeOptions(nextCostumeOptions);
+  const costumeOptions = useMemo(() => {
+    const sorted = sortCostumes(costumes ?? []);
+    return isCostume && currentCostumeIndex != null
+      ? sorted.filter((costume) => (costume.costumeIndex ?? 0) > currentCostumeIndex)
+      : sorted;
   }, [costumes, currentCostumeIndex, isCostume]);
 
   useEffect(() => {
@@ -259,38 +241,6 @@ export default function HeroStatCalculatorPanel({
       setSelectedCostumeHeroId(null);
     }
   }, [costumeOptions, selectedCostumeHeroId]);
-
-  useEffect(() => {
-    if (isCostume || costumes.length > 0 || !heroId) {
-      return;
-    }
-
-    let cancelled = false;
-
-    const loadCostumes = async () => {
-      setLoadingCostumes(true);
-      try {
-        const response = await apiJson<HeroVariantsResponse>(`/api/v1/admin/heroes/${heroId}/variants?language=${locale}`);
-        if (!cancelled) {
-          setCostumeOptions(sortCostumes(response.costumes));
-        }
-      } catch {
-        if (!cancelled) {
-          setCostumeOptions([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingCostumes(false);
-        }
-      }
-    };
-
-    void loadCostumes();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [apiJson, costumes.length, heroId, isCostume, locale]);
 
   useEffect(() => {
     if (!emblemPathType) {
@@ -493,7 +443,7 @@ export default function HeroStatCalculatorPanel({
           </div>
         </div>
 
-        {!isCostume || currentCostumeIndex != null || costumeOptions.length > 0 || loadingCostumes ? (
+        {!isCostume || currentCostumeIndex != null || costumeOptions.length > 0 ? (
           <label className="flex flex-col gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-[var(--foreground-muted)]">
               {costumeFieldLabel}
@@ -513,9 +463,6 @@ export default function HeroStatCalculatorPanel({
                 </option>
               ))}
             </select>
-            {loadingCostumes ? (
-              <span className="text-xs text-[var(--foreground-muted)]">{t.loadingCostumes}</span>
-            ) : null}
           </label>
         ) : null}
 

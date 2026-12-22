@@ -6,6 +6,7 @@ import {
   AUTH_REQUIRED_EVENT,
   clearCsrfToken,
   fetchBffSession,
+  verifyBffSession,
   gatewayUrl,
   getCsrfToken,
   type BffSession,
@@ -50,7 +51,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const nextSession = await fetchBffSession(apiBaseUrl);
+      const nextSession = session.authenticated
+        ? await verifyBffSession(apiBaseUrl)
+        : await fetchBffSession(apiBaseUrl);
+      if (!nextSession) throw new Error('Authentication is temporarily unavailable');
       setSession(nextSession);
       setError(null);
     } catch (sessionError: unknown) {
@@ -62,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, session.authenticated]);
 
   useEffect(() => {
     const abortController = new AbortController();

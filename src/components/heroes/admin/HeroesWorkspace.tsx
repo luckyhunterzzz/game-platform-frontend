@@ -6,6 +6,8 @@ import { ChevronDown, ChevronRight, RotateCcw, SlidersHorizontal } from 'lucide-
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { useRuntimeConfig } from '@/lib/runtime-config/context';
+import { loadHeroDictionaries } from '@/lib/hero-dictionaries';
 import { calculateHeroPower } from '@/lib/hero-power';
 import { useI18n } from '@/lib/i18n/i18n-context';
 import { ApiError, useApi } from '@/lib/use-api';
@@ -813,6 +815,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   const { apiJson, apiPostJson, apiPutJson, apiDeleteVoid, apiPostFormData } = useApi();
   const { locale: appLocale } = useI18n();
   const { userId, userEmail, displayName, roles } = useAuth();
+  const { apiBaseUrl } = useRuntimeConfig();
   const locale: HeroLocale = appLocale === 'ru' ? 'RU' : 'EN';
   const createRuImageInputRef = useRef<HTMLInputElement | null>(null);
   const createEnImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -853,6 +856,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   const [items, setItems] = useState<HeroItem[]>([]);
   const [baseHeroOptions, setBaseHeroOptions] = useState<HeroLookupItem[]>([]);
   const [adminSearch, setAdminSearch] = useState('');
+  const [debouncedAdminSearch, setDebouncedAdminSearch] = useState('');
+  const adminCatalogAbortRef = useRef<AbortController | null>(null);
   const [adminFilters, setAdminFilters] = useState<AdminHeroFiltersState>(EMPTY_ADMIN_FILTERS);
   const [adminCatalogPage, setAdminCatalogPage] = useState<AdminHeroPageResponse | null>(null);
   const [loadingMoreAdmin, setLoadingMoreAdmin] = useState(false);
@@ -1220,8 +1225,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     [locale],
   );
 
-  const loadDictionaries = useCallback(async () => {
-    if (!adminMode) return;
+  const loadDictionaries = useCallback(async (signal: AbortSignal) => {
+    if (!adminMode || !userId) return;
     const [
       elementsResponse,
       raritiesResponse,
@@ -1233,7 +1238,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
       heroTagsResponse,
       passiveSkillsResponse,
     ] =
-      await Promise.all([
+      await loadHeroDictionaries(JSON.stringify([apiBaseUrl, userId, locale]), () => Promise.all([
         apiJson<ElementResponseDto[]>(ELEMENTS_API),
         apiJson<RarityResponseDto[]>(RARITIES_API),
         apiJson<HeroClassResponseDto[]>(HERO_CLASSES_API),
@@ -1243,7 +1248,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         apiJson<HeroRoleGroupResponseDto[]>(HERO_ROLE_GROUPS_API),
         apiJson<HeroTagResponseDto[]>(HERO_TAGS_API),
         apiJson<PassiveSkillResponseDto[]>(PASSIVE_SKILLS_API),
-      ]);
+      ]));
+    if (signal.aborted) return;
     setElements(elementsResponse.map(mapElementDto));
     setRarities(raritiesResponse.map(mapRarityDto));
     setHeroClasses(heroClassesResponse.map(mapHeroClassDto));
@@ -1253,7 +1259,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     setHeroRoleGroups(heroRoleGroupsResponse.map(mapHeroRoleGroupDto));
     setHeroTags(heroTagsResponse.map(mapHeroTagDto));
     setPassiveSkills(passiveSkillsResponse.map(mapPassiveSkillDto));
-  }, [adminMode, apiJson]);
+  }, [adminMode, apiJson, apiBaseUrl, userId, locale]);
 
   const loadBaseHeroOptions = useCallback(async () => {
     if (!adminMode) {
@@ -1368,8 +1374,8 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         size: '5',
       });
 
-      if (adminSearch.trim()) {
-        params.set('search', adminSearch.trim());
+      if (debouncedAdminSearch) {
+        params.set('search', debouncedAdminSearch);
       }
 
       adminFilters.rarityIds.forEach((id) => params.append('rarityIds', String(id)));
@@ -1378,41 +1384,48 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         params.set('openBugReportsOnly', 'true');
       }
 
-      const response = await apiJson<AdminHeroPageResponse>(`${ADMIN_CATALOG_API}?${params.toString()}`);
-      const mapped = response.items.map(mapHero);
-
-      setAdminCatalogPage(response);
-      setItems((prev) => (append ? [...prev, ...mapped] : mapped));
-      setSelectedId((prev) => {
-        if (append) {
-          return prev ?? mapped[0]?.id ?? null;
+      if (append && adminCatalogAbortRef.current) return;
+      adminCatalogAbortRef.current?.abort();
+      const controller = new AbortController();
+      adminCatalogAbortRef.current = controller;
+      setLoadingList(!append);
+      setLoadingMoreAdmin(append);
+      setListError(null);
+      try {
+        const response = await apiJson<AdminHeroPageResponse>(`${ADMIN_CATALOG_API}?${params}`, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const mapped = response.items.map(mapHero);
+        setAdminCatalogPage(response);
+        setItems((prev) => (append ? [...prev, ...mapped] : mapped));
+        setSelectedId((prev) => prev ?? mapped[0]?.id ?? null);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setListError(error instanceof Error ? error.message : 'Failed to load heroes');
         }
-
-        if (prev) {
-          return prev;
+      } finally {
+        if (adminCatalogAbortRef.current === controller) {
+          adminCatalogAbortRef.current = null;
+          setLoadingList(false);
+          setLoadingMoreAdmin(false);
         }
-
-        return mapped[0]?.id ?? null;
-      });
+      }
     },
-    [adminFilters, adminSearch, apiJson],
+    [adminFilters, debouncedAdminSearch, apiJson],
   );
 
-  const loadList = useCallback(async () => {
+  const loadPublicList = useCallback(async () => {
     setLoadingList(true);
     setListError(null);
     try {
-      if (adminMode) {
-        await fetchAdminCatalogPage(0, false);
-      } else {
-        await fetchPublicCatalogPage(0, false);
-      }
+      await fetchPublicCatalogPage(0, false);
     } catch (error) {
       setListError(error instanceof Error ? error.message : 'Failed to load heroes');
     } finally {
-      if (adminMode || !publicCatalogAbortRef.current) setLoadingList(false);
+      if (!publicCatalogAbortRef.current) setLoadingList(false);
     }
-  }, [adminMode, fetchAdminCatalogPage, fetchPublicCatalogPage]);
+  }, [fetchPublicCatalogPage]);
 
   const handlePublicVisibilityChange = useCallback(
     async (mode: PublicVisibilityFilter) => {
@@ -1488,7 +1501,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
       setHeroImportResult(response);
 
       if (!response.dryRun && adminMode) {
-        await loadList();
+        await fetchAdminCatalogPage(0, false);
       }
     } catch (error) {
       setHeroImportError(error instanceof Error ? error.message : 'Failed to run import');
@@ -1496,12 +1509,6 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
       setHeroImportSubmitting(false);
     }
   };
-
-  const loadListRef = useRef(loadList);
-
-  useEffect(() => {
-    loadListRef.current = loadList;
-  }, [loadList]);
 
   const handleLoadMorePublic = useCallback(async () => {
     if (!publicPage?.hasNext || loadingMorePublic) {
@@ -1520,57 +1527,52 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   }, [fetchPublicCatalogPage, loadingMorePublic, publicPage]);
 
   const handleLoadMoreAdmin = useCallback(async () => {
-    if (!adminCatalogPage?.hasNext || loadingMoreAdmin) {
-      return;
-    }
+    if (!adminCatalogPage?.hasNext || loadingMoreAdmin || loadingList || adminSearch.trim() !== debouncedAdminSearch) return;
+    await fetchAdminCatalogPage(adminCatalogPage.page + 1, true);
+  }, [adminCatalogPage, adminSearch, debouncedAdminSearch, fetchAdminCatalogPage, loadingList, loadingMoreAdmin]);
 
-    setLoadingMoreAdmin(true);
-    setListError(null);
-    try {
-      await fetchAdminCatalogPage(adminCatalogPage.page + 1, true);
-    } catch (error) {
-      setListError(error instanceof Error ? error.message : 'Failed to load heroes');
-    } finally {
-      setLoadingMoreAdmin(false);
-    }
-  }, [adminCatalogPage, fetchAdminCatalogPage, loadingMoreAdmin]);
-
-  const loadDetails = useCallback(async (id: number) => {
+  const loadDetails = useCallback(async (id: number, signal?: AbortSignal) => {
     setLoadingDetails(true);
     setDetailsError(null);
     try {
-      const response = await apiJson<AdminHeroResponseDto>(`${ADMIN_API}/${id}`);
+      const response = await apiJson<AdminHeroResponseDto>(`${ADMIN_API}/${id}`, { signal });
+      if (signal?.aborted) return;
       setSelectedItem(mapHero(response));
     } catch (error) {
+      if (signal?.aborted) return;
       setDetailsError(error instanceof Error ? error.message : 'Failed to load hero');
     } finally {
-      setLoadingDetails(false);
+      if (!signal?.aborted) setLoadingDetails(false);
     }
   }, [apiJson]);
 
-  const loadAdminVariants = useCallback(async (id: number) => {
+  const loadAdminVariants = useCallback(async (id: number, signal?: AbortSignal) => {
     try {
-      const response = await apiJson<AdminHeroVariantsResponse>(`${ADMIN_API}/${id}/variants?language=${locale}`);
+      const response = await apiJson<AdminHeroVariantsResponse>(`${ADMIN_API}/${id}/variants?language=${locale}`, { signal });
+      if (signal?.aborted) return;
       setSelectedAdminVariants(response);
     } catch {
+      if (signal?.aborted) return;
       setSelectedAdminVariants(null);
     }
   }, [apiJson, locale]);
 
-  const loadAdminBugReports = useCallback(async (id: number) => {
+  const loadAdminBugReports = useCallback(async (id: number, signal?: AbortSignal) => {
     setLoadingAdminBugReports(true);
     setAdminBugReportsError(null);
 
     try {
-      const response = await apiJson<HeroBugReportsAdminResponseDto>(buildAdminBugReportsApi(id));
+      const response = await apiJson<HeroBugReportsAdminResponseDto>(buildAdminBugReportsApi(id), { signal });
+      if (signal?.aborted) return;
       setSelectedAdminBugReports(response);
       setAdminBugHistoryOpen(Boolean(response.activeReport));
     } catch (error) {
+      if (signal?.aborted) return;
       setSelectedAdminBugReports(null);
       setAdminBugReportsError(error instanceof Error ? error.message : 'Failed to load bug reports');
       setAdminBugHistoryOpen(false);
     } finally {
-      setLoadingAdminBugReports(false);
+      if (!signal?.aborted) setLoadingAdminBugReports(false);
     }
   }, [apiJson]);
 
@@ -1765,12 +1767,28 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   }, []);
 
   useEffect(() => {
-    void loadListRef.current();
-  }, [adminMode, adminFilters, adminSearch, debouncedPublicSearch, includeBeta, publicFilters, publicVisibilityFilter, locale, isPreviewCatalogView]);
+    if (!adminMode) void loadPublicList();
+  }, [adminMode, loadPublicList]);
+
+  const searchTerm = adminSearch.trim();
+  useEffect(() => {
+    if (!adminMode || searchTerm === debouncedAdminSearch) return;
+    const timer = window.setTimeout(() => setDebouncedAdminSearch(searchTerm), 400);
+    return () => window.clearTimeout(timer);
+  }, [adminMode, searchTerm, debouncedAdminSearch]);
 
   useEffect(() => {
+    if (!adminMode || searchTerm !== debouncedAdminSearch) return;
+    void fetchAdminCatalogPage(0, false);
+    return () => adminCatalogAbortRef.current?.abort();
+  }, [adminMode, searchTerm, debouncedAdminSearch, fetchAdminCatalogPage, locale]);
+  useEffect(() => {
     if (adminMode) {
-      void loadDictionaries().catch(() => setListError('Failed to load dictionaries'));
+      const controller = new AbortController();
+      void loadDictionaries(controller.signal).catch(() => {
+        if (!controller.signal.aborted) setListError('Failed to load dictionaries');
+      });
+      return () => controller.abort();
     }
   }, [adminMode, loadDictionaries]);
 
@@ -2599,24 +2617,27 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   );
 
   const loadAdminHeroExpertOpinions = useCallback(
-    async (heroId: number) => {
+    async (heroId: number, signal?: AbortSignal) => {
       setLoadingAdminHeroExpertOpinions(true);
       setAdminHeroExpertOpinionsError(null);
 
       try {
         const response = await apiJson<HeroExpertOpinionAdminResponseDto[]>(
           buildAdminExpertOpinionsApi(heroId),
+          { signal },
         );
+        if (signal?.aborted) return;
         setSelectedAdminHeroExpertOpinions(
           sortHeroExpertOpinions(response.map(mapAdminHeroExpertOpinionDto)),
         );
       } catch (error) {
+        if (signal?.aborted) return;
         setSelectedAdminHeroExpertOpinions([]);
         setAdminHeroExpertOpinionsError(
           error instanceof Error ? error.message : 'Failed to load expert opinions',
         );
       } finally {
-        setLoadingAdminHeroExpertOpinions(false);
+        if (!signal?.aborted) setLoadingAdminHeroExpertOpinions(false);
       }
     },
     [apiJson],
@@ -2675,10 +2696,12 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
 
   useEffect(() => {
     if (adminMode && selectedId !== null) {
-      void loadDetails(selectedId);
-      void loadAdminVariants(selectedId);
-      void loadAdminBugReports(selectedId);
-      void loadAdminHeroExpertOpinions(selectedId);
+      const controller = new AbortController();
+      void loadDetails(selectedId, controller.signal);
+      void loadAdminVariants(selectedId, controller.signal);
+      void loadAdminBugReports(selectedId, controller.signal);
+      void loadAdminHeroExpertOpinions(selectedId, controller.signal);
+      return () => controller.abort();
     } else if (adminMode) {
       setSelectedAdminVariants(null);
       setSelectedAdminBugReports(null);
@@ -2699,7 +2722,6 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
     });
     setSelectedId(hero.id);
     setSelectedItem(hero);
-    void loadAdminVariants(hero.id);
   };
 
   const handleCreate = async () => {
@@ -2733,7 +2755,6 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         savedExpertOpinions = await syncHeroExpertOpinions(created.id, createExpertOpinions, []);
       } catch (opinionError) {
         upsertHero(created);
-        await loadAdminHeroExpertOpinions(created.id);
         resetCreateModalState();
         setCreatePassiveSkillsOpen(false);
         setCreatePassiveSkillQuery('');
@@ -2794,7 +2815,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
         );
       } catch (opinionError) {
         upsertHero(updated);
-        await loadAdminHeroExpertOpinions(editingHeroId);
+        await Promise.all([loadAdminHeroExpertOpinions(editingHeroId), loadAdminVariants(editingHeroId)]);
         setSubmitError(
           opinionError instanceof Error
             ? `Hero updated, but expert opinions sync failed: ${opinionError.message}`
@@ -2806,9 +2827,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
       }
 
       upsertHero(updated);
-      await loadDetails(editingHeroId);
-      await loadAdminVariants(editingHeroId);
-      await loadAdminBugReports(editingHeroId);
+      await Promise.all([loadAdminVariants(editingHeroId), loadAdminBugReports(editingHeroId)]);
       setSelectedAdminHeroExpertOpinions(savedExpertOpinions);
       setInitialEditExpertOpinions(savedExpertOpinions);
       setEditPassiveSkillsOpen(false);
@@ -4413,7 +4432,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                 <button
                   type="button"
                   onClick={() => void handleLoadMoreAdmin()}
-                  disabled={loadingMoreAdmin}
+                    disabled={loadingMoreAdmin || loadingList || searchTerm !== debouncedAdminSearch}
                   className="w-full rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-sm font-medium text-cyan-300 transition hover:bg-cyan-400/15 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loadingMoreAdmin ? t.loading : t.loadMore}

@@ -71,6 +71,12 @@ export function verifyBffSession(apiBaseUrl: string): Promise<BffSession | null>
   }
 
   const verification = fetchBffSession(apiBaseUrl)
+    .then(async (session) => {
+      if (session.authenticated !== false) return session;
+      // Another request may still be refreshing the session cookie.
+      await new Promise((resolve) => setTimeout(resolve, AUTH_REFRESH_RETRY_DELAY_MS));
+      return fetchBffSession(apiBaseUrl);
+    })
     .catch(() => null)
     .finally(() => sessionVerifications.delete(cacheKey));
 
