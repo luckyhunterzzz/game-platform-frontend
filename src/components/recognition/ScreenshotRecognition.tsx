@@ -18,6 +18,7 @@ import AttackTable from './AttackTable';
 import { GroupReview, scanBatch, type VisualBatch } from './VisualBatch';
 import WarSummary from './WarSummary';
 import WarLedger from '../alliances/WarLedger';
+import ScanProgress, {scanError} from './ScanProgress';
 import { duplicateLabel, roster, type Attack, type AttackRow, type War, type Review, type Team } from './war';
 
 const HISTORY = '/api/v1/admin/recognition/history';
@@ -407,8 +408,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
       setScanNumber(n => n+1);
       setResult({ ...size, visual, rawText: '', rows: [], processingTimeMs: Math.round(performance.now()-start) });
     } catch (reason) {
-      if (!controller.signal.aborted) setError(batch.files[page-1].name + ' · ' +
-        (reason instanceof Error ? reason.message : ru ? 'Проверьте рамку' : 'Check selection'));
+      if (!controller.signal.aborted) setError((batch.files[page-1]?.name??'') + ' · ' +
+        scanError(reason,ru));
     } finally {
       request.current = null;
       setProgress(0);
@@ -550,6 +551,10 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         </fieldset>
       )}
       {showScanner && !readOnly && !editing && (!warPath || war) && <>
+        {scanning && <ScanProgress ru={ru} total={batch && warPath?batch.files.length:1} done={Math.max(0,progress-1)}
+          label={(ru?'Распознавание атак · ':'Reading attacks · ')+(batch?.files[Math.max(0,progress-1)]?.name??source?.file.name??'')}/>}
+        {!scanning && result && <ScanProgress ru={ru} total={result.visual?.count??1} done={result.visual?.count??1}
+          label={ru?'Атаки распознаны':'Attacks scanned'}/>}
       <input
         ref={input}
         type="file"
