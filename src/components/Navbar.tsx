@@ -9,7 +9,6 @@ import {
   Globe,
   User,
   LogOut,
-  Menu,
   Check,
   Info,
   X,
@@ -23,10 +22,8 @@ import PurchaseHelpNavbarNotice from '@/components/joint-purchases/PurchaseHelpN
 import SupportersTicker from '@/components/supporters/SupportersTicker';
 
 export const Navbar = ({
-  onMenuClick,
   onHomeClick,
 }: {
-  onMenuClick: () => void;
   onHomeClick?: () => void;
 }) => {
   const { authenticated, error: authError, loading: authLoading, login, logout } = useAuth();
@@ -148,14 +145,8 @@ export const Navbar = ({
   return (
     <>
       <nav className="sticky top-0 z-50 w-full border-b border-[var(--border)] bg-[var(--surface-strong)] text-[var(--foreground)] backdrop-blur">
-      <div className="relative z-10 flex w-full items-center justify-between px-2 py-2 sm:px-4 sm:py-3">
+      <div className="relative z-10 mx-auto flex h-[54px] w-full max-w-[1264px] items-center justify-between pl-4 pr-1 sm:h-[60px] sm:px-8">
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-4">
-        <button
-          onClick={onMenuClick}
-          className="rounded-lg p-1.5 transition-colors hover:bg-[var(--surface-hover)] sm:p-2"
-        >
-          <Menu size={18} className="sm:h-6 sm:w-6" />
-        </button>
 
         <Link
           href="/"
@@ -176,19 +167,13 @@ export const Navbar = ({
             width={64}
             height={64}
             priority
-            className="h-8 w-8 shrink-0 object-contain sm:h-12 sm:w-12"
+            className="size-8 shrink-0 object-contain sm:size-9"
           />
         </Link>
       </div>
 
-      <div className="pointer-events-none fixed left-1/2 top-2 z-[90] hidden w-full max-w-[calc(100vw-6rem)] -translate-x-1/2 justify-center px-3 sm:top-3 sm:max-w-[calc(100vw-9rem)] md:flex md:max-w-[min(42rem,calc(100vw-18rem))]">
-        <div className="pointer-events-auto min-w-0">
-          <PurchaseHelpNavbarNotice />
-        </div>
-      </div>
-
-      <div className="flex min-w-0 items-center justify-end gap-1 sm:gap-2 md:gap-3">
-        <div className="shrink-0 md:hidden">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-0 sm:gap-1 [&>button]:border-0 [&>div>button]:border-0 max-[375px]:[&>button]:max-w-9 max-[375px]:[&>div>button]:max-w-9">
+        <div className="shrink-0 sm:mx-auto">
           <PurchaseHelpNavbarNotice />
         </div>
         <button
@@ -297,7 +282,7 @@ export const Navbar = ({
         </div>
 
         {authenticated ? (
-          <div className="flex items-center gap-2 border-l border-[var(--border)] pl-2 sm:pl-3">
+          <div className="flex items-center sm:gap-1 [&>a]:border-0">
             <Link
               href="/profile"
               className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] transition hover:bg-[var(--surface-hover)]"

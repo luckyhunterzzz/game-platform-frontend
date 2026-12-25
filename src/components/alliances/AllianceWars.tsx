@@ -159,7 +159,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
         <button disabled={saving} className={primary+' mt-2'}>{ru?'Сохранить':'Save'}</button>
         {error && <p role="alert">{error}</p>}
       </form>}
-      <div className="mb-5 grid gap-2 text-sm sm:grid-cols-2">
+      <div className="mb-5 grid grid-cols-2 gap-2 text-xs sm:text-sm">
         {[selected.teamSize, selected.opponentSize].map((size, i) => (
           <div key={i} className={`rounded-lg border-l-4 bg-[var(--surface-strong)] p-3 ${i ? 'border-rose-400' : 'border-blue-500'}`}>
             {i ? (ru ? 'Соперник' : 'Opponent') : (ru ? 'Наш альянс' : 'Our team')} · {size} {ru ? 'игр.' : 'players'}
@@ -175,8 +175,8 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
   );
 
   return (
-    <section className="mt-6 border-t border-[var(--border)] pt-6">
-      <div className="mb-5 flex flex-wrap gap-2">
+    <section className="mt-4">
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
         {[false, true].map(value => <button key={String(value)} aria-pressed={stats === value}
           className={stats === value ? primary : button} onClick={() => setStats(value)}>
           {value ? (ru ? 'Игроки и статистика' : 'Players and statistics') : (ru ? 'Войны' : 'Wars')}
@@ -234,22 +234,24 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
           {!history.items.length && <p className="text-[var(--foreground-soft)]">{ru ? 'Войн пока нет.' : 'No wars yet.'}</p>}
           <ol className="space-y-3">
             {history.items.map(war => (
-              <li key={war.id} className="rounded-xl border border-[var(--border)] p-4">
+              <li key={war.id} className="grid gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 transition hover:border-blue-500/60 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                 <ModeBadge code={war.mode} ru={ru} />
                 <time dateTime={war.warDate} className="text-sm text-[var(--foreground-soft)]">
                   {new Date(war.warDate + 'T00:00:00').toLocaleDateString(locale, { dateStyle: 'long' })}
                 </time>
+                </div>
+                <div className="order-last flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
                 {alliance.role !== 'OBSERVER' && <button type="button" disabled={creating || deleting}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-[var(--danger-text)] hover:bg-red-500/10 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-[var(--foreground-soft)] hover:bg-red-500/10 hover:text-[var(--danger-text)] disabled:opacity-40"
                   onClick={() => deleteWar(war)}>
                   <Trash2 size={15} />{ru ? 'Удалить' : 'Delete'}
                 </button>}
-                <button disabled={creating || deleting} className="text-sm font-semibold text-[var(--accent-text)] disabled:opacity-40" onClick={() => { setSelected(war); setSaved(null); }}>
+                <button disabled={creating || deleting} className="ml-auto min-h-10 rounded-lg bg-blue-500/10 px-3 text-sm font-semibold text-[var(--accent-text)] disabled:opacity-40" onClick={() => { setSelected(war); setSaved(null); }}>
                   {ru ? 'Открыть войну' : 'Open war'} →
                 </button>
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-3 [overflow-wrap:anywhere]">
+                <div className="grid grid-cols-2 gap-3 rounded-xl bg-[var(--surface-strong)] p-3 text-sm [overflow-wrap:anywhere] sm:text-base">
                   <div className="border-l-4 border-blue-500 pl-3">
                     <strong><bdi>{alliance.name}</bdi></strong>
                     <p className="text-sm">{ru ? 'Участников' : 'Players'} · {war.teamSize}</p>

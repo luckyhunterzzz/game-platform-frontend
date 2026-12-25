@@ -149,6 +149,8 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
     return n.toLocaleString(locale) + (key === 'successPercent' || key === 'resistance' ? '%' : '');
   }
   const total = data.totals;
+  const highlights: (keyof Metrics)[] = view==='defense'
+    ? ['defenses','resistance','hitsPerKill'] : ['points','attacks','successPercent'];
   return <section className="space-y-4">
     <div className="flex flex-wrap gap-2">
       {(['all','attack','defense'] as const).map((v,i) =>
@@ -221,7 +223,39 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
           placeholder={ru ? 'Поиск по нику' : 'Find player'} onChange={event => setSearch(event.target.value)} />
       </label>
     </div>
-    {rows.length ? <div className="max-h-[65svh] overflow-auto rounded-xl border border-[var(--border)]">
+    {rows.length ? <>
+      <div className="space-y-3 md:hidden">
+        <div className="flex items-center gap-2">
+          <select className={control+' flex-1'} aria-label={ru?'Сортировка':'Sort by'} value={sort.key}
+            onChange={e=>setSort({key:e.target.value as typeof sort.key,desc:e.target.value!=='name'})}>
+            <option value="name">{ru?'Игрок':'Player'}</option>
+            {columns.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+          </select>
+          <button className={control} aria-label={ru?'Изменить порядок':'Reverse order'} onClick={()=>setSort({...sort,desc:!sort.desc})}>
+            {sort.desc?<ArrowDown size={18}/>:<ArrowUp size={18}/>}
+          </button>
+        </div>
+        {[...rows,{name:'',metrics:total}].map(p=><article key={p.name} className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="[overflow-wrap:anywhere]"><bdi>{p.name||(ru?'Все игроки':'All players')}</bdi></strong>
+            {p.name && accountCell?.(p.name)}
+          </div>
+          <dl className="grid grid-cols-3 gap-1 text-center">
+            {highlights.map(key=><div key={key} className="flex flex-col-reverse justify-end rounded-lg bg-[var(--surface-strong)] px-1 py-2">
+              <dt className="text-[11px] leading-tight text-[var(--foreground-soft)]">{key==='resistance'?(ru?'Устояли':'Survived'):key==='hitsPerKill'?(ru?'Ударов до победы врага':'Hits/kill'):columns.find(c=>c[0]===key)?.[1]}</dt>
+              <dd className="font-bold tabular-nums">{format(p.metrics,key)}</dd>
+            </div>)}
+          </dl>
+          {showLineups && p.name && defenses.cell(p.name)}
+          <details>
+            <summary className="cursor-pointer py-1 text-[var(--accent-text)]">{ru?'Все показатели':'All metrics'}</summary>
+            <dl>{columns.map(([key,label])=><div key={key} className="flex justify-between gap-2 border-t border-[var(--border)] py-2">
+              <dt>{label}</dt><dd className="shrink-0 font-semibold tabular-nums">{format(p.metrics,key)}</dd>
+            </div>)}</dl>
+          </details>
+        </article>)}
+      </div>
+      <div className="hidden max-h-[65svh] overflow-auto rounded-xl border border-[var(--border)] md:block">
       <table className="w-full text-right text-sm tabular-nums">
         <thead className="sticky top-0 z-10 bg-[var(--surface-strong)]">
           <tr><th className="sticky left-0 bg-[var(--surface-strong)] p-3 text-left" aria-sort={sort.key !== 'name' ? 'none' : sort.desc ? 'descending' : 'ascending'}>
@@ -248,6 +282,6 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
           {columns.map(([key]) => <td key={key} className="p-3">{format(total, key)}</td>)}
         </tr></tfoot>
       </table>
-    </div> : <p>{search ? (ru ? 'Нет совпадений.' : 'No matches.') : (ru ? 'Сохраните атаки, чтобы увидеть статистику.' : 'Save attacks to see statistics.')}</p>}
+    </div></> : <p>{search ? (ru ? 'Нет совпадений.' : 'No matches.') : (ru ? 'Сохраните атаки, чтобы увидеть статистику.' : 'Save attacks to see statistics.')}</p>}
   </section>;
 }

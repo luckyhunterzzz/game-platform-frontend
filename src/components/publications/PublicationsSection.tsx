@@ -75,7 +75,7 @@ export default function PublicationsSection({
     PublicationStatus.PUBLISHED,
   );
   const [activeAdminType, setActiveAdminType] = useState<PublicationType | 'ALL'>('ALL');
-  const [activePublicType, setActivePublicType] = useState<PublicationType>(PublicationType.NEWS);
+  const [activePublicType, setActivePublicType] = useState<PublicationType | 'ALL'>('ALL');
 
   const successTimerRef = useRef<number | null>(null);
 
@@ -111,7 +111,7 @@ export default function PublicationsSection({
           ? `/api/v1/admin/publications?status=${activeAdminStatus}&page=${targetPage}&size=${PAGE_SIZE}${activeAdminType === 'ALL' ? '' : `&type=${activeAdminType}`}`
           : publicView === 'alliances'
             ? `/api/v1/public/publications/alliances?page=${targetPage}&size=${PAGE_SIZE}&language=${mapAppLocaleToPublicationLanguage(locale)}`
-            : `/api/v1/public/publications?page=${targetPage}&size=${PAGE_SIZE}&language=${mapAppLocaleToPublicationLanguage(locale)}&type=${activePublicType}`;
+            : `/api/v1/public/publications?page=${targetPage}&size=${PAGE_SIZE}&language=${mapAppLocaleToPublicationLanguage(locale)}${activePublicType==='ALL'?'':'&type='+activePublicType}`;
 
         if (isAdmin) {
           const response = await apiJson<PublicationAdminFeedResponse>(endpoint);
@@ -217,6 +217,7 @@ export default function PublicationsSection({
   ];
 
   const publicTypeTabs = [
+    'ALL' as const,
     PublicationType.NEWS,
     PublicationType.EVENT,
     PublicationType.SCHEDULE,
@@ -228,9 +229,9 @@ export default function PublicationsSection({
   const showPublicTypeTabs = !isAdmin && publicView === 'main';
 
   return (
-    <section className="mx-auto mt-10 w-full max-w-5xl px-4">
-      <div className="mb-6 space-y-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <section className={showPublicTypeTabs?'mx-auto w-full max-w-[860px]':'mx-auto mt-10 w-full max-w-5xl px-4'}>
+      <div className={showPublicTypeTabs?'mb-3':'mb-6 space-y-4'}>
+        <div className={showPublicTypeTabs?'sr-only':'flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between'}>
           <div>
             <h2 className="text-3xl font-bold text-[var(--foreground)]">
               {title ?? messages.publications.title}
@@ -316,7 +317,7 @@ export default function PublicationsSection({
         )}
 
         {showPublicTypeTabs && (
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <div className="flex w-full flex-wrap gap-0.5 sm:gap-1">
             {publicTypeTabs.map((type) => {
               const active = activePublicType === type;
 
@@ -324,17 +325,18 @@ export default function PublicationsSection({
                 <button
                   key={type}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setActivePublicType(type);
                     setPage(0);
                   }}
                   className={
                     active
-                      ? 'min-h-11 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-3 py-2 text-center text-xs font-semibold leading-tight text-cyan-300 sm:px-4 sm:text-sm sm:tracking-wide'
-                      : 'min-h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-center text-xs font-medium leading-tight text-[var(--foreground-soft)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)] sm:px-4 sm:text-sm'
+                      ? 'min-h-10 grow whitespace-nowrap rounded-lg bg-blue-600 px-2 text-[13px] font-semibold text-white sm:grow-0 sm:px-4 sm:text-sm'
+                      : 'min-h-10 grow whitespace-nowrap rounded-lg px-2 text-[13px] font-medium text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] sm:grow-0 sm:px-4 sm:text-sm'
                   }
                 >
-                  {messages.publicationType[type]}
+                  {type==='ALL'?(locale==='ru'?'Все':'All'):messages.publicationType[type]}
                 </button>
               );
             })}
@@ -371,6 +373,7 @@ export default function PublicationsSection({
             <PublicationCard
               key={publication.id}
               publication={publication}
+              compact={showPublicTypeTabs}
               showStatus={isAdmin}
               canEdit={isAdmin}
               onEdit={isAdmin ? () => void handleOpenEdit(publication.id) : undefined}

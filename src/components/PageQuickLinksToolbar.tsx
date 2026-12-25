@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useI18n } from '@/lib/i18n/i18n-context';
 
@@ -10,7 +10,6 @@ type QuickLinkItem = {
   label: string;
   href: string;
   imageSrc: string;
-  authHint?: string;
 };
 
 type PageQuickLinksToolbarProps = {
@@ -74,55 +73,36 @@ export default function PageQuickLinksToolbar({
     ],
   );
 
-  return (
-    <div className={className ?? 'mb-12 flex flex-wrap justify-center gap-4'}>
-      {quickLinks.map((item) => {
-        const isCurrent = currentPath === item.href;
-
-        return (
-          <Link
-            key={item.label}
-            href={item.href}
-            aria-current={isCurrent ? 'page' : undefined}
-            className={`group flex w-20 flex-col items-center rounded-2xl border bg-[var(--surface)] p-2.5 shadow-lg transition-all sm:w-32 sm:p-4 ${
-              isCurrent
-                ? 'border-cyan-400/40 bg-[var(--surface-hover)]'
-                : 'border-[var(--border)] hover:border-blue-500/40 hover:bg-[var(--surface-hover)]'
-            }`}
-          >
-            <div
-              className={`mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border bg-[var(--surface-strong)] shadow-[0_12px_30px_rgba(0,0,0,0.14)] transition-transform sm:mb-3 sm:h-16 sm:w-16 ${
-                isCurrent
-                  ? 'border-cyan-400/25'
-                  : 'border-[var(--border)] group-hover:scale-105'
-              }`}
-            >
-              <Image
-                src={item.imageSrc}
-                alt={item.label}
-                width={64}
-                height={64}
-                className="h-9 w-9 object-contain sm:h-12 sm:w-12"
-              />
-            </div>
-
-            <span
-              className={`text-center text-[11px] font-semibold transition [overflow-wrap:anywhere] sm:text-xs ${
-                isCurrent
-                  ? 'text-cyan-300'
-                  : 'text-[var(--foreground-muted)] group-hover:text-blue-300'
-              }`}
-            >
-              {item.label}
-            </span>
-            {item.authHint ? (
-              <span className="mt-1 text-center text-[10px] font-medium text-[var(--foreground-soft)] sm:text-[11px]">
-                {item.authHint}
-              </span>
-            ) : null}
-          </Link>
-        );
-      })}
+  const menu = useRef<HTMLDialogElement>(null);
+  const title = locale==='ru'?'Все разделы':'All sections';
+  const sections=[0,1,2,4,5,3,7,8,6].map(i=>quickLinks[i]);
+  function entry(item:QuickLinkItem, drawer=false) {
+    const active=currentPath===item.href || currentPath?.startsWith(item.href+'/');
+    return <Link key={item.href} href={item.href} aria-current={active?'page':undefined}
+      onClick={()=>menu.current?.close()}
+      className={'group flex items-center rounded-xl text-center font-semibold transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] aria-[current=page]:text-[var(--accent-text)] '+
+        (drawer?'gap-3 px-3 py-2 text-sm':'flex-col justify-start gap-1 py-2 text-xs leading-tight min-[1161px]:text-[13px]')}>
+      <Image src={item.imageSrc} alt="" width={44} height={44}
+        className="size-9 object-contain motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 min-[1161px]:size-11"/>
+      <span>{item.href==='/chests'?(locale==='ru'?'Сундуки и аватары':'Chests & avatars'):item.label}</span>
+    </Link>;
+  }
+  return <nav aria-label={title} className={'mx-auto w-full min-w-0 max-w-[1200px] '+(className??'mb-3 sm:mb-6')}>
+    <div className="mx-auto hidden w-full max-w-[1200px] grid-cols-9 border-b border-[var(--border)] pb-3 min-[1161px]:grid">
+      {sections.map(item=>entry(item))}
     </div>
-  );
+    <div className="mx-auto grid w-full max-w-[600px] grid-cols-[.85fr_.85fr_1.3fr_1fr] min-[1161px]:hidden">
+      {sections.slice(0,3).map(item=>entry(item))}
+      <button type="button" className="text-xs font-semibold text-[var(--accent-text)]" onClick={()=>menu.current?.showModal()}>{title} ›</button>
+    </div>
+    <dialog id={currentPath==='/'?'home-sections':undefined} ref={menu} aria-label={title} onClick={e=>{if(e.target===e.currentTarget)e.currentTarget.close();}}
+      className="m-0 h-dvh max-h-dvh w-[min(350px,92vw)] bg-[var(--surface)] text-[var(--foreground)] backdrop:bg-black/60">
+      <div className="min-h-full p-4">
+        <div className="mb-3 flex items-center justify-between border-b border-[var(--border)] pb-2 font-semibold">{title}
+          <button type="button" className="size-11 text-xl" aria-label={locale==='ru'?'Закрыть':'Close'} onClick={()=>menu.current?.close()}>×</button>
+        </div>
+        {sections.map(item=>entry(item,true))}
+      </div>
+    </dialog>
+  </nav>;
 }
