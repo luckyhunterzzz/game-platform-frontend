@@ -20,10 +20,10 @@ export default function HeroesPageClient({
   }, [roles]);
 
   return (
-    <main className="flex flex-1 flex-col items-center px-4 py-10">
+    <main className="compact-catalog flex flex-1 flex-col items-center px-4 py-10">
       <section className="w-full max-w-7xl">
         {showCatalogHeader ? (
-          <div className="mb-8 flex flex-col gap-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm backdrop-blur-sm md:flex-row md:items-start md:justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2 md:mb-8 md:items-start md:rounded-3xl md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-6">
             <div>
               <h1 className="text-3xl font-bold text-[var(--foreground)]">
                 {messages.heroes.pageTitle}
@@ -31,7 +31,7 @@ export default function HeroesPageClient({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <span className="rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-300">
+              <span className="hidden rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-300 md:inline">
                 {messages.heroes.publicBadge}
               </span>
               {authenticated && isAdmin ? (

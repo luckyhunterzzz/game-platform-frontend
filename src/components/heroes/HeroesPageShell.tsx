@@ -6,6 +6,7 @@ import { Suspense, type ReactNode } from 'react';
 import { useAppSidebar } from '@/components/AppShell';
 import AppSidebarMenu, { type SidebarMenuItem } from '@/components/AppSidebarMenu';
 import HeroesPageClient from '@/components/heroes/HeroesPageClient';
+import PageQuickLinksToolbar from '@/components/PageQuickLinksToolbar';
 import { useI18n } from '@/lib/i18n/i18n-context';
 
 export default function HeroesPageShell({
@@ -41,6 +42,7 @@ export default function HeroesPageShell({
         title={messages.home.menuTitle}
       />
 
+      <PageQuickLinksToolbar currentPath="/heroes" className="mx-auto mt-4 w-full min-w-0 max-w-7xl px-4" />
       {heroIntro}
 
       <Suspense fallback={null}>

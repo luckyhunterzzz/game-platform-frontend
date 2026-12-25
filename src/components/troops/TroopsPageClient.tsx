@@ -601,6 +601,7 @@ function TroopPreviewCard({
 export default function TroopsPageClient() {
   const [isSidebarOpen, setSidebarOpen] = useAppSidebar();
   const [selectedTier, setSelectedTier] = useState<TroopTierKey>('legendary');
+  const [filtersOpen,setFiltersOpen] = useState(false);
   const [selectedElement, setSelectedElement] = useState<TroopElementKey | 'ALL'>('ALL');
   const [selectedClass, setSelectedClass] = useState<HeroClassKey | 'ALL'>('ALL');
   const [selectedSpecialty, setSelectedSpecialty] = useState<TroopSpecialtyKey | 'ALL'>('ALL');
@@ -803,7 +804,7 @@ export default function TroopsPageClient() {
         </div>
       )}
 
-      <main className="flex flex-1 flex-col items-center px-4 py-12">
+      <main className="compact-catalog flex min-w-0 flex-1 flex-col items-center px-4 py-12">
         <PageQuickLinksToolbar currentPath="/troops" />
 
         <section className="w-full max-w-7xl">
@@ -834,7 +835,11 @@ export default function TroopsPageClient() {
             </div>
           </div>
 
-          <div className={`mb-6 grid grid-cols-1 gap-3 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 md:p-5 ${selectedTier === 'legendary' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+          <button type="button" className="my-1 min-h-10 rounded-lg border border-[var(--border)] px-3 font-semibold md:hidden"
+            aria-expanded={filtersOpen} aria-controls="troop-filters" onClick={()=>setFiltersOpen(!filtersOpen)}>
+            {locale==='ru'?'Фильтры':'Filters'} · {[selectedElement,selectedClass,selectedSpecialty,selectedEnhancement].filter(v=>v!=='ALL').length} {filtersOpen?'▴':'▾'}
+          </button>
+          <div id="troop-filters" className={`mb-3 grid-cols-1 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:mb-6 md:grid md:p-5 ${filtersOpen?'grid':'hidden'} ${selectedTier === 'legendary' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
             <FilterDropdown
               label={locale === 'ru' ? 'Стихия' : 'Element'}
               value={selectedElement}
@@ -871,7 +876,7 @@ export default function TroopsPageClient() {
             {locale === 'ru' ? `Найдено отрядов: ${visibleTroops.length}` : `Troops found: ${visibleTroops.length}`}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+          <div className="troop-list grid grid-cols-2 gap-2 min-[360px]:grid-cols-3 min-[520px]:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {visibleTroops.map((troop) => (
               <TroopPreviewCard
                 key={`${troop.tier}-${troop.elementKey}-${troop.key}`}

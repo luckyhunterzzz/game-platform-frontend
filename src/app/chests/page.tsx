@@ -337,28 +337,32 @@ export default function ChestsPage() {
     <div className="flex flex-1 scroll-smooth flex-col bg-[var(--background)] font-sans text-[var(--foreground)]">
       <AppSidebarMenu isOpen={isSidebarOpen} items={sidebarItems} onClose={() => setSidebarOpen(false)} title={messages.home.menuTitle} />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-8 px-4 py-10 md:px-6">
+      <main className="compact-catalog mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col gap-8 px-4 py-10 md:px-6">
         <PageQuickLinksToolbar currentPath="/chests" className="flex flex-wrap justify-center gap-4" />
 
         <section className="overflow-hidden rounded-[2rem] border border-cyan-400/12 bg-[radial-gradient(circle_at_top,_rgba(34,211,238,0.16),_transparent_42%),linear-gradient(180deg,var(--surface-strong),var(--surface))] p-6 shadow-[0_28px_80px_rgba(0,0,0,0.18)] md:p-8">
           <div className="max-w-3xl">
-            <div className="mb-3 inline-flex items-center rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] text-cyan-300">{t.title}</div>
+            <div className="mb-3 hidden items-center rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] text-cyan-300 md:inline-flex">{t.title}</div>
             <h1 className="text-3xl font-black tracking-tight text-[var(--foreground)] md:text-5xl">{t.tableTitle}</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--foreground-soft)] md:text-base">{t.subtitle}</p>
+            <p className="mt-3 hidden max-w-2xl text-sm leading-7 text-[var(--foreground-soft)] md:block md:text-base">{t.subtitle}</p>
+            <details className="mt-1 md:hidden">
+              <summary className="cursor-pointer py-2 text-[var(--accent-text)]">{locale==='ru'?'Как пользоваться таблицей':'How to use the table'}</summary>
+              <p>{t.subtitle}</p><p>{t.tableSubtitle}</p>
+            </details>
           </div>
         </section>
 
         <section className="rounded-[2rem] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[0_18px_50px_rgba(0,0,0,0.16)] md:p-6">
           <div className="mb-5">
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-xl font-bold text-[var(--foreground)] md:text-2xl">{t.tableTitle}</h2>
+              <h2 className="hidden text-xl font-bold text-[var(--foreground)] md:block md:text-2xl">{t.tableTitle}</h2>
               <CopyLinkButton href="/chests" copyLabel={t.copyLink} copiedLabel={t.copiedLink} />
             </div>
-            <p className="mt-2 text-sm text-[var(--foreground-soft)]">{t.tableSubtitle}</p>
+            <p className="mt-2 hidden text-sm text-[var(--foreground-soft)] md:block">{t.tableSubtitle}</p>
           </div>
 
           <div className="overflow-x-auto">
-            <div className="min-w-[740px]">
+            <div className="chest-grid min-w-[740px]">
               <div className="grid grid-cols-[124px_repeat(6,minmax(96px,1fr))] gap-3">
                 <div className="sticky left-0 z-10 flex items-end rounded-2xl border border-[var(--border)] bg-[var(--surface-strong)] px-3 py-4 text-sm font-semibold uppercase tracking-[0.14em] text-[var(--foreground-muted)]">{t.season}</div>
 
