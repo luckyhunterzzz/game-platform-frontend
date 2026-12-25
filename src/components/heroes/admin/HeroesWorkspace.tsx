@@ -3595,14 +3595,14 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
   if (!adminMode) {
     return (
       <>
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface-strong)] p-6">
-          <div className="mb-6">
+        <section className="min-w-0 md:rounded-2xl md:border md:border-[var(--border)] md:bg-[var(--surface-strong)] md:p-6">
+          <div className="mb-6 max-md:sr-only">
             <h3 className="text-lg font-semibold text-[var(--foreground)]">{t.title}</h3>
           </div>
-          <div className="mb-6 space-y-4">
+          <div className="mb-3 space-y-2 md:mb-6 md:space-y-4">
             <div className="grid gap-4">
               <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium text-[var(--foreground-soft)]">{t.searchHeroes}</span>
+                <span className="text-sm font-medium text-[var(--foreground-soft)] max-md:sr-only">{t.searchHeroes}</span>
                 <SearchField
                   value={publicSearch}
                   onChange={setPublicSearch}
@@ -3632,9 +3632,9 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
             </div>
 
             {publicFilterOptions ? (
-              <div ref={publicFiltersPanelRef} className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div ref={publicFiltersPanelRef} className="space-y-3 md:rounded-2xl md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-sm font-semibold text-[var(--foreground)]">{t.filters}</div>
+                  <div className="hidden text-sm font-semibold text-[var(--foreground)] md:block">{t.filters}</div>
                   <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap">
                     <button
                       type="button"
@@ -3835,7 +3835,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                 </div>
               </div>
               {isPreviewCatalogView ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+                <div className="grid grid-cols-3 gap-1.5 min-[360px]:grid-cols-4 min-[460px]:grid-cols-5 min-[560px]:grid-cols-6 md:grid-cols-[repeat(auto-fill,minmax(112px,1fr))] md:gap-2">
                   {publicItems.map((hero) => {
                     const previewImageUrl = hero.previewUrl ?? hero.imageUrl ?? null;
                     const elementImageUrl = hero.elementImageUrl ?? publicElementImageByName.get(hero.elementName) ?? null;
@@ -3848,7 +3848,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                         key={hero.id}
                         type="button"
                         onClick={() => void handleOpenPublicHero(hero)}
-                        className="group min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 text-center transition hover:border-cyan-400/40 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50"
+                        className="group min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0.5 text-center transition hover:border-cyan-400/40 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 md:p-1.5"
                       >
                         <div className={`aspect-square w-full overflow-hidden rounded-lg border p-[2px] transition ${previewAccentClass}`}>
                           <div className="relative h-full w-full overflow-hidden rounded-[6px] bg-[linear-gradient(180deg,rgba(59,130,246,0.18),rgba(15,23,42,0.06))]">
@@ -3912,7 +3912,7 @@ export default function HeroesWorkspace({ adminMode = false }: { adminMode?: boo
                             />
                           ))}
                         </div>
-                        <div className="mt-0.5 min-h-8 overflow-hidden text-center text-[11px] font-semibold leading-4 text-[var(--foreground)] sm:text-xs">
+                        <div className="mt-0.5 line-clamp-2 min-h-7 text-center text-[11px] font-semibold leading-3.5 text-[var(--foreground)] md:text-xs">
                           {hero.name}
                         </div>
                       </button>

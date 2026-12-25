@@ -36,12 +36,12 @@ export default function AllianceWorkspace({ slug }: { slug?: string }) {
         { key: 'alliance', href: '/alliance', label: messages.home.navAlliances },
         { key: 'wars', href: '/alliances', label: title, isActive: true },
       ]} />
-      <main className="mx-auto w-full min-w-0 max-w-7xl px-3 py-8 sm:px-4 sm:py-12">
-        <PageQuickLinksToolbar currentPath="/alliances" className="mb-8 flex flex-wrap justify-center gap-2 sm:gap-3" />
-        <Link href={slug ? '/alliances' : '/'} className="mb-6 inline-flex items-center gap-2 text-sm text-[var(--foreground-soft)] hover:text-[var(--accent-text)]">
+      <main className="mx-auto w-full min-w-0 max-w-[1264px] px-3 pb-10 pt-2 sm:px-8 sm:pt-4">
+        <PageQuickLinksToolbar currentPath="/alliances" />
+        <Link href={slug ? '/alliances' : '/'} className="mb-3 inline-flex items-center gap-2 text-sm text-[var(--foreground-soft)] hover:text-[var(--accent-text)]">
           <ArrowLeft size={16} />{slug ? title : messages.home.menuPageOne}
         </Link>
-        <h1 className="mb-8 flex items-center gap-3 text-2xl font-bold sm:text-3xl">
+        <h1 className={slug?'sr-only':'mb-5 flex items-center gap-2 text-xl font-bold sm:text-3xl'}>
           <Swords className="shrink-0 text-[var(--accent-text)]" size={30} />{title}
         </h1>
         {authenticated && userId ? (
@@ -103,14 +103,17 @@ function MyAlliances({ slug }: { slug?: string }) {
   if (slug) {
     const alliance = items[0];
     return (
-      <section className={card}>
-        <div className="flex items-center gap-4">
+      <section className="min-w-0">
+        <div className="flex items-center gap-3">
           <Shield size={44} className="shrink-0 text-[var(--accent-text)]" />
           <div className="min-w-0">
-            <h2 className="text-2xl font-bold [overflow-wrap:anywhere]"><bdi>{alliance.name}</bdi></h2>
+            <h2 className="text-xl font-bold [overflow-wrap:anywhere] sm:text-2xl"><bdi>{alliance.name}</bdi></h2>
+            <span className="text-xs text-[var(--foreground-soft)]">{roles[alliance.role]}</span>
           </div>
         </div>
-        <dl className="mt-6 grid gap-5 border-t border-[var(--border)] pt-5 sm:grid-cols-2">
+        <details className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+        <summary className="cursor-pointer text-sm font-medium">{ru?'Участники и настройки':'Members and settings'}</summary>
+        <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3 text-sm">
           <div>
             <dt className="text-sm text-[var(--foreground-soft)]">{ru ? 'Ваша роль' : 'Your role'}</dt>
             <dd className="mt-1 font-semibold">{roles[alliance.role]}</dd>
@@ -121,6 +124,7 @@ function MyAlliances({ slug }: { slug?: string }) {
           </div>
         </dl>
         <AllianceManagement alliance={alliance} roles={roles} />
+        </details>
         <AllianceWars alliance={alliance} />
       </section>
     );

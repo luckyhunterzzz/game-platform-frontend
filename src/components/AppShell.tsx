@@ -56,9 +56,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
     () => ({ subscribeToMenuRequests }),
     [subscribeToMenuRequests],
   );
-  const handleMenuClick = useCallback(() => {
-    menuRequestListenersRef.current.forEach((listener) => listener());
-  }, []);
 
   if (isHeroSharePage) {
     return children;
@@ -67,7 +64,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   return (
     <AppShellContext.Provider value={contextValue}>
       <div className="flex min-h-screen flex-col bg-[var(--background)] text-[var(--foreground)]">
-        <Navbar onMenuClick={handleMenuClick} />
+        <Navbar />
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
     </AppShellContext.Provider>

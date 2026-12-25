@@ -351,15 +351,11 @@ export default function PurchaseHelpNavbarNotice() {
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-amber-400/30 bg-[linear-gradient(135deg,rgba(245,158,11,0.24),rgba(249,115,22,0.18)_45%,rgba(15,23,42,0.92))] p-0 text-left shadow-[0_14px_34px_rgba(0,0,0,0.18)] transition hover:border-amber-300/40 hover:bg-[linear-gradient(135deg,rgba(245,158,11,0.28),rgba(249,115,22,0.2)_45%,rgba(15,23,42,0.96))] sm:h-auto sm:w-auto sm:gap-2 sm:px-3 sm:py-2"
+        aria-label={copy.pillTitle}
+        className="flex size-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500/15 text-amber-500 transition hover:bg-amber-500/25 sm:w-auto sm:px-4"
       >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/12 bg-white/10 text-amber-100">
-          <MessageCircle className="h-3.5 w-3.5" />
-        </div>
-        <div className="hidden min-w-0 sm:block">
-          <div className="truncate text-xs font-black leading-tight text-white lg:text-sm">{copy.pillTitle}</div>
-          <div className="truncate text-[10px] leading-4 text-amber-50/85 lg:text-[11px]">{copy.pillSubtitle}</div>
-        </div>
+        <MessageCircle size={19}/>
+        <span className="hidden text-sm font-semibold sm:block">Помощь с донатом</span>
       </button>
       {modal}
     </>

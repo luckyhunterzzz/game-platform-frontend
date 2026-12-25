@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '@/lib/i18n/i18n-context';
 import type { Supporter, SupporterFontStyle } from '@/lib/types/supporter';
 import { useApi } from '@/lib/use-api';
 
 const PUBLIC_SUPPORTERS_API = '/api/v1/public/supporters';
-const TICKER_SPEED_PX_PER_SECOND = 20;
+const TICKER_SPEED_PX_PER_SECOND = 36;
 
 const FONT_CLASSES: Record<SupporterFontStyle, string> = {
   ELEGANT: 'font-serif italic tracking-wide',
@@ -22,9 +22,9 @@ export default function SupportersTicker() {
   const { apiJson } = useApi();
   const { locale } = useI18n();
   const [supporters, setSupporters] = useState<Supporter[]>(cachedSupporters ?? []);
-  const [motion, setMotion] = useState<{ startPx: number; durationSeconds: number } | null>(null);
-  const tickerRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+  const [copies,setCopies] = useState(2);
+  const lane = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -49,94 +49,43 @@ export default function SupportersTicker() {
     };
   }, [apiJson]);
 
-  const gratitude = locale === 'ru' ? 'Спасибо за вашу поддержку!' : 'Thank you for your support!';
-
+  const gratitude = locale === 'ru' ? 'Спасибо за поддержку!' : 'Thanks for your support!';
   useEffect(() => {
-    const ticker = tickerRef.current;
-    const track = trackRef.current;
+    const viewport = lane.current;
+    const unit = first.current;
+    const track = unit?.parentElement;
+    if (!viewport || !unit || !track) return;
+    let animation: Animation | undefined;
+    let distance = 0;
+    const observer = new ResizeObserver(() => {
+      const width = unit.getBoundingClientRect().width;
+      if (!width) return;
+      setCopies(Math.ceil(viewport.clientWidth / width) + 2);
+      if (width === distance) return;
+      distance = width;
+      animation?.cancel();
+      animation = track.animate([{ transform:'translateX(0)' }, { transform:'translateX(-'+width+'px)' }],
+        {duration:1000*width/TICKER_SPEED_PX_PER_SECOND, iterations:Infinity, easing:'linear'});
+    });
+    observer.observe(viewport);
+    observer.observe(unit);
+    return () => { observer.disconnect(); animation?.cancel(); };
+  }, [supporters, gratitude]);
 
-    if (!ticker || !track) {
-      return;
-    }
-
-    const updateMotion = () => {
-      const startPx = ticker.clientWidth;
-      const trackWidth = track.scrollWidth;
-
-      if (startPx <= 0 || trackWidth <= 0) {
-        return;
-      }
-
-      const durationSeconds = (startPx + trackWidth) / TICKER_SPEED_PX_PER_SECOND;
-      setMotion((current) => {
-        if (
-          current &&
-          current.startPx === startPx &&
-          Math.abs(current.durationSeconds - durationSeconds) < 0.05
-        ) {
-          return current;
-        }
-
-        return { startPx, durationSeconds };
-      });
-    };
-
-    const animationFrame = window.requestAnimationFrame(updateMotion);
-    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateMotion);
-    resizeObserver?.observe(ticker);
-    resizeObserver?.observe(track);
-    window.addEventListener('resize', updateMotion);
-
-    return () => {
-      window.cancelAnimationFrame(animationFrame);
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', updateMotion);
-    };
-  }, [gratitude, supporters]);
-
-  const trackStyle = motion
-    ? ({
-        '--supporters-ticker-start': `${motion.startPx}px`,
-        '--supporters-ticker-duration': `${motion.durationSeconds}s`,
-      } as CSSProperties)
-    : undefined;
-
-  if (supporters.length === 0) {
-    return null;
-  }
-
-  const renderSequence = () => (
-    <span className="inline-flex shrink-0 items-center gap-5">
-      <span aria-hidden="true" className="text-amber-400/70">✦</span>
-      <span className="font-medium text-[var(--foreground-soft)]">{gratitude}</span>
-      {supporters.map((supporter) => (
-        <span key={supporter.id} className="inline-flex items-center gap-5">
-          <span aria-hidden="true" className="text-amber-400/70">✦</span>
-          <span
-            className={`text-base drop-shadow-sm ${FONT_CLASSES[supporter.fontStyle]}`}
-            style={{ color: supporter.color }}
-          >
-            {supporter.nickname}
-          </span>
-        </span>
-      ))}
-      <span aria-hidden="true" className="text-amber-400/70">✦</span>
-    </span>
-  );
-
-  return (
-    <div
-      ref={tickerRef}
-      className="supporters-ticker border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] py-1.5 text-sm"
-      aria-label={gratitude}
-    >
-      <div
-        ref={trackRef}
-        className={`supporters-ticker-track${motion ? ' supporters-ticker-track--ready' : ''}`}
-        style={trackStyle}
-      >
-        {renderSequence()}
+  if (!supporters.length) return null;
+  return <div className="border-t border-[var(--border)] bg-[var(--background)]">
+    <div className="mx-auto flex h-[30px] max-w-[1264px] items-center px-4 text-[11px] sm:h-[34px] sm:px-8 sm:text-[13px]">
+      <strong className="shrink-0 border-r border-[var(--border)] pr-2 sm:pr-4">{gratitude}</strong>
+      <div ref={lane} className="min-w-0 flex-1 overflow-hidden [contain:paint]">
+        <div className="flex w-max whitespace-nowrap">
+          {Array.from({length:copies},(_,i)=><span key={i} ref={i===0?first:null} aria-hidden={i!==0} className="flex shrink-0 items-center">
+            {supporters.map(person=><span key={person.id}>
+              <span aria-hidden className="mx-3 text-amber-500 sm:mx-6">✦</span>
+              <span className={FONT_CLASSES[person.fontStyle]} style={{color:person.color}}>{person.nickname}</span>
+            </span>)}
+          </span>)}
+        </div>
       </div>
     </div>
-  );
+  </div>;
 }

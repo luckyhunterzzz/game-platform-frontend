@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from '@/lib/use-api';
 import { ask } from './ask';
 import DefenseHeroModal from './DefenseHeroModal';
+import { Trash2 } from 'lucide-react';
 import ScanProgress, {scanError} from '../recognition/ScanProgress';
 import { closest } from '../recognition/NicknameField';
 import type { Team } from '../recognition/war';
@@ -10,7 +11,7 @@ type Hero = { id: number; slug: string; ru?: string; en?: string; costume: boole
 type Saved = { name: string; ids: number[]; revision: string | null; ambiguous: boolean };
 type Slot = { x:number; y:number; width:number; height:number; matches:{id:number; similarity:number}[] };
 type Scan = { nickname:string; signature:string; slots:Slot[]; x:number; y:number; width:number; height:number };
-type Draft = { name:string; ids:number[]; scan?:Scan; source?:string; picture?:string; suggested?:string; target?:string };
+type Draft = { name:string; ids:number[]; scan?:Scan; picture?:string; suggested?:string; target?:string };
 type Props = { path:string; team:Team; history:string; names:string[]; ru:boolean; manage:boolean; capacity:number; accountVersion?:number };
 const button = 'rounded-lg border border-[var(--border)] px-3 py-2 text-sm hover:border-blue-500 disabled:opacity-50';
 const field = 'w-full min-w-0 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] p-2 text-sm';
@@ -35,6 +36,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
   const [progress,setProgress]=useState<{total:number;done:number}>();
   const [issues,setIssues]=useState<string[]>([]);
   const rowNodes=useRef<(HTMLDivElement|null)[]>([]);
+  const [errorsOnly,setErrorsOnly]=useState(false);
   const [notice,setNotice] = useState('');
   const [failed,setFailed] = useState(false);
   const [reload,setReload] = useState(0);
@@ -126,7 +128,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
             const exact = valid.filter(n=>normalize(n)===normalize(item.nickname));
             const name = exact.length===1 ? exact[0] : '';
             const ids = item.slots.map(slot=>slot.matches[0]?.id??0);
-            drafts.push({name,ids,scan:item,source:file.name,picture:canvas.toDataURL(),
+            drafts.push({name,ids,scan:item,picture:canvas.toDataURL(),
               suggested:!name && item.nickname ? closest(item.nickname,valid) : ''});
           }
         } finally { bitmap.close(); }
@@ -138,6 +140,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
       signal.throwIfAborted();
       setIssues(failures);
       setProgress(failures.length?undefined:{total:files.length,done:files.length});
+      setErrorsOnly(false);
       setRows(old=>[...old,...drafts]);
     } catch {
       setProgress(undefined);
@@ -203,7 +206,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
   const panel = failed ? <button className={button} onClick={()=>{setFailed(false);setReload(n=>n+1);}}>
     {ru?'Повторить загрузку оборон':'Retry defense loading'}</button> : !data ?
     <p>{ru?'Загрузка составов…':'Loading lineups…'}</p> :
-    <section className="space-y-3 rounded-xl border border-[var(--border)] p-3 text-sm">
+    <section className="@container space-y-3 text-sm">
       {slug && <DefenseHeroModal key={slug+ru} slug={slug} ru={ru} close={()=>setSlug('')} select={setSlug}/>}
       <strong>{team==='BLUE'?(ru?'Наши обороны':'Our defenses'):(ru?'Обороны противника':'Enemy defenses')} · {filled}/{capacity}</strong>
       {manage && <>
@@ -224,15 +227,24 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
         </div>
         {progress && <ScanProgress ru={ru} {...progress} label={busy||(ru?'Обороны распознаны':'Defenses scanned')}/>}
         {issues.map((message,i)=><p key={i} role="alert" className="break-words text-[var(--danger-text)]">{message}</p>)}
-        {rows.map((d,i)=><div ref={node=>{rowNodes.current[i]=node;}} tabIndex={-1}
-          className="flex scroll-mt-24 flex-wrap items-center gap-3 border-t border-[var(--border)] pt-3 focus:ring-2 focus:ring-red-400" key={i}>
-          <strong>№{i+1}</strong>
-          {d.picture && <div>
+        {!!rows.length && <div className="flex flex-wrap gap-2">
+          {[false,true].map(flag=><button key={String(flag)} aria-pressed={flag===(errorsOnly&&badCount>0)}
+            className={button+' aria-pressed:bg-blue-600 aria-pressed:text-white'} disabled={flag&&!badCount}
+            onClick={()=>setErrorsOnly(flag)}>
+            {flag?(ru?'С ошибками':'With errors'):(ru?'Все':'All')} · {flag?badCount:rows.length}
+          </button>)}
+        </div>}
+        {!!rows.length && <div className="hidden grid-cols-[3rem_10rem_minmax(0,1fr)_17rem_2.75rem] items-center gap-4 rounded-t-xl bg-[var(--surface-strong)] px-4 py-3 font-semibold @3xl:grid">
+          <span>№</span><span>{ru?'Оригинал':'Original'}</span><span>{ru?'Игрок':'Player'}</span><span>{ru?'Оборона':'Defense'}</span>
+        </div>}
+        {rows.map((d,i)=>errorsOnly && badCount>0 && !problems[i]?null:<div ref={node=>{rowNodes.current[i]=node;}} tabIndex={-1}
+          className="grid scroll-mt-28 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 focus:ring-2 focus:ring-red-400 @3xl:my-0! @3xl:grid-cols-[3rem_10rem_minmax(0,1fr)_17rem_2.75rem] @3xl:gap-4 @3xl:rounded-none @3xl:border-x-0 @3xl:border-t-0 @3xl:px-4" key={i}>
+          <strong className="col-start-1 row-start-1 text-[var(--foreground-soft)]">№{i+1}</strong>
+          <div className="row-start-2 @3xl:row-start-1 @3xl:col-start-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="w-44 rounded" alt={d.scan?.nickname??''} src={d.picture}/>
-            <small>{d.source} · <bdi>{d.scan?.nickname}</bdi></small>
-          </div>}
-          <div className="min-w-0">
+            <img className="w-full max-w-40 rounded" alt={d.scan?.nickname??''} src={d.picture}/>
+          </div>
+          <div className="col-start-2 row-start-2 min-w-0 [overflow-wrap:anywhere] @3xl:col-start-3 @3xl:row-start-1">
             <select className={field} aria-label={ru?'Игрок':'Player'} disabled={!!busy} value={d.name}
               onChange={e=>edit(i,{name:e.target.value,target:undefined})}>
               <option value="">{ru?'Выберите игрока':'Select player'}</option>
@@ -246,13 +258,15 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
               {lineups(d.name).map((s,j)=><option key={s.revision} value={s.revision!}>{ru?'Заменить состав №':'Replace lineup #'}{j+1}</option>)}
             </select>}
             {d.name && shared(d.name) && <p className="mt-1 max-w-72 text-xs text-[var(--warning-text)]">{warning}</p>}
-            {problems[i] && <p className="mt-1 max-w-64 text-[var(--danger-text)]">{problems[i]}</p>}
           </div>
-          <div className="flex gap-1">{d.ids.map((id,j)=><button key={j} className={'rounded border hover:border-blue-500 '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
+          <div className="col-span-full row-start-3 @3xl:col-span-1 @3xl:col-start-4 @3xl:row-start-1">
+          <div className="mx-auto grid max-w-sm grid-cols-5 gap-1.5">{d.ids.map((id,j)=><button key={j} className={'grid aspect-square min-w-0 place-items-center overflow-hidden rounded-lg border hover:border-blue-500 [&_img]:size-full '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
             disabled={!!busy} aria-label={(ru?'Позиция ':'Position ')+(j+1)} onClick={()=>{
               setPick({row:i,slot:j});setQuery('');dialog.current?.showModal();
             }}><Portrait hero={heroes.get(id)} ru={ru}/></button>)}</div>
-          <button disabled={!!busy} className={button} onClick={()=>setRows(rows.filter(r=>r!==d))}>{ru?'Убрать':'Discard'}</button>
+          {problems[i] && <p className="mt-1 text-center text-xs text-[var(--danger-text)]">{problems[i]}</p>}
+          </div>
+          <button disabled={!!busy} className="col-start-2 row-start-1 grid size-10 place-items-center justify-self-end rounded-lg text-[var(--foreground-soft)] hover:bg-red-500/10 hover:text-red-500 @3xl:col-start-5" aria-label={(ru?'Убрать состав №':'Discard lineup #')+(i+1)} onClick={()=>setRows(rows.filter(r=>r!==d))}><Trash2 size={17}/></button>
         </div>)}
         {overLimit && <p role="alert" className="text-[var(--danger-text)]">{ru?'Максимум 30 оборон. Уберите лишние строки или выберите замену.':'Maximum 30 defenses. Remove extra rows or replace existing lineups.'}</p>}
         {badCount>0 && <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-3">
@@ -262,8 +276,12 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
             rowNodes.current[i]?.scrollIntoView({block:'center'});
           }}>№{i+1} {rows[i].name} — {msg}</button>)}
         </div>}
-        {!!rows.length && <button disabled={!!busy||badCount>0||overLimit} className={button+' bg-blue-600 text-white'}
-          onClick={()=>save(rows)}>{ru?'Сохранить составы':'Save lineups'} · {rows.length}</button>}
+        {!!rows.length && <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] p-3 shadow-lg">
+          <strong>{ru?'Готово':'Ready'} {rows.length-badCount} / {rows.length}</strong>
+          {!!badCount && <button className="text-[var(--accent-text)] underline" onClick={()=>rowNodes.current[problems.findIndex(Boolean)]?.scrollIntoView({block:'center'})}>{ru?'К ошибкам':'Go to errors'}</button>}
+          <button disabled={!!busy||badCount>0||overLimit} className={button+' w-full bg-blue-600 text-white @lg:w-auto'}
+            onClick={()=>save(rows)}>{ru?'Сохранить составы':'Save lineups'}</button>
+        </div>}
         <dialog ref={editor} aria-labelledby="lineup-title" onCancel={e=>{if(busy)e.preventDefault();}}
           onClose={()=>setManual(undefined)}
           className="m-auto max-h-[90svh] w-[min(94vw,29rem)] space-y-5 overflow-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--foreground)] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm">
@@ -310,7 +328,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
     const list = lineups(name);
     const marker = data?.saved.find(s=>s.name===name && !s.ids.length && s.revision);
     const blocked = !valid.includes(name);
-    return <div className="w-60 space-y-2 py-2 text-xs">
+    return <div className="w-full space-y-2 py-2 text-xs md:w-60">
       {blocked && <span>{ru?'Ник неизвестен':'Unknown name'}</span>}
       {data?.saved.some(s=>s.name===name && s.ambiguous) && <p className="rounded-lg bg-amber-500/10 p-2 text-[var(--warning-text)]">{warning}</p>}
       {list.map((d,index)=><div key={d.revision} className="space-y-1">

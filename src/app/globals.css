@@ -462,41 +462,31 @@ select optgroup {
   animation: summon-status-message 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes supporters-ticker-scroll {
-  from {
-    transform: translateX(var(--supporters-ticker-start, 100vw));
+@media (width < 48rem) {
+  .compact-catalog {
+    padding: 12px clamp(10px, 3vw, 18px) 32px;
+    gap: 12px;
+    font-size: 13px;
   }
-  to {
-    transform: translateX(-100%);
+  .compact-catalog h1 { font-size: clamp(18px, 5vw, 22px); line-height: 1.2; }
+  .compact-catalog h2 { font-size: 17px; line-height: 1.25; }
+  .compact-catalog :is(p, .text-sm) { font-size: clamp(12px, 3.3vw, 14px); line-height: 1.45; }
+  .compact-catalog input[type="text"], .compact-catalog input[type="search"] {
+    font-size: 16px;
+    padding-block: 8px;
   }
-}
-
-.supporters-ticker {
-  overflow: hidden;
-}
-
-.supporters-ticker-track {
-  display: flex;
-  width: max-content;
-  white-space: nowrap;
-  opacity: 0;
-  transform: translateX(var(--supporters-ticker-start, 100vw));
-  will-change: transform;
-}
-
-.supporters-ticker-track--ready {
-  opacity: 1;
-  animation: supporters-ticker-scroll var(--supporters-ticker-duration, 100s) linear infinite;
-}
-
-.supporters-ticker:hover .supporters-ticker-track {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .supporters-ticker-track {
-    opacity: 1;
-    animation: none;
-    transform: none;
+  .compact-catalog > section > div:has(> h1) {
+    padding: 10px;
+    margin-bottom: 4px;
+    border-radius: 14px;
   }
+  .compact-catalog > section:not(.w-full) { padding: 10px; border-radius: 14px; }
+  .compact-catalog h1 + p { margin-top: 5px; }
+  .compact-catalog h1 + p + div { margin-top: 10px; gap: 6px; }
+  .compact-catalog .chest-grid { min-width: 550px; }
+  .chest-grid .grid { grid-template-columns: 82px repeat(6,minmax(72px,1fr)); gap: 5px; }
+  .chest-grid .grid > * { padding: 7px 3px; border-radius: 10px; font-size: 11px; }
+  .troop-list > * { padding: 3px; min-width: 0; }
+  .troop-list .absolute.inset-x-0 { padding: 3px; gap: 2px; }
+  .troop-list :is(.h-7.w-7, .h-8.w-8) { width: 22px; height: 22px; }
 }
