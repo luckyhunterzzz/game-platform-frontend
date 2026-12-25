@@ -199,6 +199,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   useEffect(() => {
     if (!key || !ready || editing) return;
     function paste(event: ClipboardEvent) {
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
       const files = Array.from(event.clipboardData?.files ?? []);
       if (files.length) { event.preventDefault(); void enqueue(files); }
     }
@@ -473,6 +474,9 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
 
   return (
     <section className={warPath ? 'relative w-full rounded-2xl' : 'mx-auto w-full max-w-7xl px-4'}
+      onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}}
+      onDrop={e=>e.preventDefault()}>
+      <div className="relative"
       onDragOver={event => {
         if (!key || !event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
@@ -486,7 +490,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         setDragging(false);
         if (!key) return;
         event.preventDefault();
-        void enqueue(Array.from(event.dataTransfer.files));
+        if (canDrop) void enqueue(Array.from(event.dataTransfer.files));
       }}>
       {dragging && canDrop && <div className="pointer-events-none absolute inset-0 z-30 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/15 ring-4 ring-blue-400/25">
         <div className="sticky top-20 mx-auto mt-3 flex w-fit items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white shadow-xl">
@@ -509,12 +513,12 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           <ImageUp size={16} />
           {showScanner ? (ru ? 'Свернуть сканер' : 'Hide scanner') : batch && batch.files.length > 0
             ? (ru ? 'Продолжить с №' : 'Resume #') + (batch.index + 1)
-            : (ru ? 'Добавить со скриншота' : 'Add from screenshot')}
+            : (ru ? 'Загрузить атаки' : 'Upload attacks')}
         </button>
       )}
       {key && ready && war && !editing && !showScanner && !batch && <button type="button" onClick={() => setShowScanner(true)}
         className="mb-4 block w-full rounded-xl border-2 border-dashed border-[var(--border)] p-6 text-sm text-[var(--foreground-soft)] hover:border-blue-500">
-        {ru ? 'Перетащите скриншоты сюда или вставьте из буфера · Ctrl+V' : 'Drop screenshots here or paste · Ctrl+V'}
+        {ru ? 'Перетащите сюда скриншоты истории атак или вставьте их из буфера · Ctrl+V' : 'Drop attack history screenshots here or paste · Ctrl+V'}
       </button>}
       {showScanner && batch && war && !editing && <QueueStrip batch={{ ...batch, result: result ?? undefined }} ru={ru} locked={saving || scanning || !!result?.visual}
         reorder={(files, order) => { setBatch({ ...batch, files, order }); openFile(files[0]); }}
@@ -670,7 +674,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
               {result.width} × {result.height} · {result.processingTimeMs} {ru ? 'мс' : 'ms'}
             </span>}
           </div>
-          {result?.visual && !draft ? <GroupReview data={result.visual} ru={ru} panel="h-[72svh] min-h-[30rem]" confirm={setDraft} />
+          {result?.visual && !draft ? <GroupReview data={result.visual} ru={ru} panel="h-[72svh] min-h-[30rem]" confirm={setDraft}
+            known={[...players.map(p=>p.name),...teams.BLUE.keys()]} opponents={[...teams.RED.keys()]} />
           : result && (war || historyError) ? (
             <AttackTable players={players} key={scanNumber} rows={result.rows} rawText={result.rawText} panel={result.visual ? 'h-[72svh] min-h-96' : panel} teams={teams} alliance={!!warPath} review={result.review}
               draft={draft} onDraft={batch ? saveDraft : undefined} next={!result.visual && !!batch && batch.files.length > 1}
@@ -693,6 +698,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         </div>
       </div>
       </>}
+      </div>
       {historyError && <p role="alert" className="mt-3 text-sm text-[var(--danger-text)]">{historyError}</p>}
       {warPath && (stale || (!war && historyError)) && (
         <button className="mt-2 text-sm text-[var(--accent-text)]" onClick={async () => {
@@ -717,6 +723,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
             saving={saving} canSave={!stale} onSave={saveHistory} />
         </div>
       ) : warPath ? <WarLedger key={war.revision} war={war} path={warPath} readOnly={readOnly}
+        opponentSize={sizes?.red ?? 30}
         players={players} accountsChanged={() => setRosterRefresh(n => n + 1)} maxAccounts={sizes?.blue ?? 30}
         correct={(index, choice) => void saveHistory(war.attacks.map((row, i) => i !== index ? row : {
           ...row, targetDefeated: choice === 'AUTO' ? null : choice.startsWith('SUCCESS'),

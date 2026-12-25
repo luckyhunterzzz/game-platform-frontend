@@ -6,8 +6,12 @@ import { useApi } from '@/lib/use-api';
 import { ask } from './ask';
 import { useI18n } from '@/lib/i18n/i18n-context';
 import type { Team } from '../recognition/war';
+import { modes } from './WarModes';
+import { useDefenses } from './DefenseEditor';
 
 type Metrics = {
+  averagePoints: number | null; shotsTaken: number; shotsStopped: number; cleanupsTaken: number;
+  cleanupsStopped: number; resistance: number | null; hitsPerKill: number | null;
   wars: number; points: number; attacks: number; defenses: number; pointsConceded: number;
   oneShots: number; failedFullAttacks: number; cleanups: number; failedCleanups: number;
   wins: number; failures: number; unknown: number; successPercent: number | null;
@@ -15,15 +19,41 @@ type Metrics = {
 };
 type Stats = { totals: Metrics; warsCreated: number; players: { name: string; metrics: Metrics }[] };
 type Alias = { alias: string; canonicalName: string };
+const meanings: Partial<Record<keyof Metrics, [string,string]>> = {
+  wars: ['Число войн, в которых игрок атаковал или защищался.', 'Wars in which the player attacked or defended.'],
+  lastWar: ['Дата последней войны с участием игрока.', 'Most recent war involving this player.'],
+  points: ['Сумма очков, набранных игроком в атаке.', 'Total points scored on offense.'],
+  attacks: ['Все удары игрока, включая неудачные.', 'All hits made, including failed attempts.'],
+  averagePoints: ['Набранные очки, делённые на число атак.', 'Points scored divided by attacks made.'],
+  successPercent: ['Доля шотов и успешных добивов среди атак с известным исходом.', 'One-shots and successful cleanups as a share of hits with known outcomes.'],
+  oneShots: ['Игрок уничтожил полную оборону соперника за одну атаку.', 'The player defeated a fresh defense in one hit.'],
+  failedFullAttacks: ['Игрок атаковал полную оборону, но хотя бы один герой выжил.', 'The player hit a fresh defense and at least one hero survived.'],
+  cleanups: ['Игрок уничтожил оставшихся героев после одной или нескольких предыдущих атак.', 'The player finished off a defense damaged by previous attacks.'],
+  failedCleanups: ['Игрок атаковал уже повреждённую оборону, но не уничтожил её.', 'The player hit a damaged defense without defeating it.'],
+  defenses: ['Сколько раз соперники атаковали оборону игрока, включая добивы и их попытки.', 'All enemy hits received, including cleanup attempts.'],
+  resistance: ['Доля первых атак, после которых оборона выстояла. Если из пяти первых ударов два были сорваны, показатель равен 40%.', 'Share of opening hits survived. Stopping two out of five gives 40%.'],
+  hitsPerKill: ['Сколько атак в среднем требовалось сопернику, чтобы уничтожить оборону. Учитываются только завершённые серии.', 'Average enemy hits needed to defeat the defense. Only completed sequences count.'],
+  shotsTaken: ['Сколько раз соперник уничтожил полную оборону одним ударом.', 'Times an enemy defeated the fresh defense in one hit.'],
+  shotsStopped: ['Сколько раз оборона пережила первый удар соперника.', 'Times the defense survived the opening hit.'],
+  cleanupsTaken: ['Сколько раз соперник уничтожил оборону со второй или последующей атаки.', 'Times the defense fell on the second or a later hit.'],
+  cleanupsStopped: ['Сколько повторных атак выдержала повреждённая оборона. За одну серию их может быть несколько.', 'Follow-up hits survived. Several can occur in one sequence.'],
+  pointsConceded: ['Все очки, которые соперники получили за атаки на оборону игрока.', 'Total points enemies earned against this defense.'],
+};
 const control = 'min-w-0 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-sm disabled:opacity-50';
 
-export default function WarStatistics({ path, team, manage = false, accountCell }: {
+export default function WarStatistics({ path, team, manage = false, accountCell, history = '', capacity = 0, accountVersion }: {
+  history?: string; capacity?: number; accountVersion?: number;
   path: string; team?: Team; manage?: boolean; accountCell?: (name: string) => React.ReactNode;
 }) {
   const { locale } = useI18n();
   const ru = locale === 'ru';
   const { apiJson, apiPostJson, apiDeleteVoid } = useApi();
   const [data, setData] = useState<Stats>();
+  const [mode, setMode] = useState('');
+  const [view, setView] = useState<'all' | 'attack' | 'defense'>('all');
+  const showLineups = !!team && view === 'defense';
+  const defenses = useDefenses({path, team: team ?? 'BLUE', history: showLineups ? history : '',
+    names: data?.players.map(p => p.name) ?? [], ru, manage, capacity, accountVersion});
   const [aliases, setAliases] = useState<Alias[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -36,7 +66,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
     const request = new AbortController();
     const options = { signal: request.signal, cache: 'no-store' as const };
     Promise.all([
-      apiJson<Stats>(path + '/statistics' + (team ? '?team=' + team : ''), options),
+      apiJson<Stats>(path + '/statistics' + (team ? '?team=' + team : mode ? '?mode=' + mode : ''), options),
       team ? Promise.resolve([]) : apiJson<Alias[]>(path + '/aliases', options),
     ]).then(([stats, links]) => {
       if (request.signal.aborted) return;
@@ -44,7 +74,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
       setAliases(links);
     }).catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
-  }, [apiJson, path, revision, team]);
+  }, [apiJson, path, revision, team, mode]);
 
   function reload() {
     setData(undefined);
@@ -82,18 +112,25 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
   }
 
   if (failed) return <p role="alert">{ru ? 'Статистика недоступна.' : 'Statistics unavailable.'}{' '}
+    {mode && <button className={control} onClick={() => {setMode(''); reload();}}>{ru?'Все режимы':'All modes'}</button>}
     <button className={control} onClick={reload}>{ru ? 'Повторить' : 'Retry'}</button></p>;
   if (!data) return <p role="status">{ru ? 'Загрузка статистики…' : 'Loading statistics…'}</p>;
 
-  const columns: [keyof Metrics, string][] = [
+  const attack: [keyof Metrics, string][] = [
     ['points', ru ? 'Очки' : 'Points'], ['attacks', ru ? 'Атаки' : 'Attacks'],
+    ['averagePoints', ru ? 'Очков за атаку' : 'Points per hit'],
     ['successPercent', ru ? 'Успех' : 'Win rate'], ['oneShots', ru ? 'Шоты' : 'One-shots'],
     ['failedFullAttacks', ru ? 'Попытки шота' : 'Failed full hits'],
     ['cleanups', ru ? 'Добивы' : 'Cleanups'], ['failedCleanups', ru ? 'Попытки добива' : 'Failed cleanups'],
-    ['defenses', ru ? 'Атак по защите' : 'Hits received'], ['pointsConceded', ru ? 'Отдано очков' : 'Conceded'],
-    ['wins', ru ? 'Успешные' : 'Wins'], ['failures', ru ? 'Неудачные' : 'Failures'],
-    ['unknown', ru ? 'Без исхода' : 'Unknown'], ['needsReview', ru ? 'На проверку' : 'Review'],
   ];
+  const defense: [keyof Metrics, string][] = [
+    ['defenses', ru ? 'Атак по защите' : 'Hits received'], ['resistance', ru ? 'Устояли с первого удара' : 'First hit survival'],
+    ['hitsPerKill', ru ? 'Атак на уничтожение' : 'Hits per kill'],
+    ['shotsTaken', ru ? 'Получено шотов' : 'One-shots taken'], ['shotsStopped', ru ? 'Сорвано шотов' : 'One-shots stopped'],
+    ['cleanupsTaken', ru ? 'Добили' : 'Cleanups taken'], ['cleanupsStopped', ru ? 'Сорвано добивов' : 'Cleanups stopped'],
+    ['pointsConceded', ru ? 'Отдано очков' : 'Conceded'],
+  ];
+  const columns = view === 'attack' ? attack : view === 'defense' ? defense : [...attack, ...defense];
   if (!team) {
     columns.splice(1, 0, ['wars', ru ? 'Войны' : 'Wars']);
     columns.push(['lastWar', ru ? 'Последняя война' : 'Last war']);
@@ -109,10 +146,31 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
     const n = m[key];
     if (n === null) return '—';
     if (typeof n === 'string') return new Date(n + 'T00:00:00').toLocaleDateString(locale);
-    return n.toLocaleString(locale) + (key === 'successPercent' ? '%' : '');
+    return n.toLocaleString(locale) + (key === 'successPercent' || key === 'resistance' ? '%' : '');
   }
   const total = data.totals;
   return <section className="space-y-4">
+    <div className="flex flex-wrap gap-2">
+      {(['all','attack','defense'] as const).map((v,i) =>
+        <button key={v} className={control+' aria-pressed:!bg-blue-600 aria-pressed:text-white'} aria-pressed={view===v}
+          onClick={()=>{setView(v);setSort({key:v==='defense'?'defenses':'points',desc:true});}}>
+          {(ru?['Общая','Атака','Оборона']:['Overview','Attack','Defense'])[i]}</button>)}
+      {!team && <select className={control} value={mode} aria-label={ru?'Режим войны':'War mode'}
+        onChange={e=>{setMode(e.target.value); setData(undefined); setPrimaryName(''); setVariants([]);}}>
+        <option value="">{ru?'Все режимы':'All modes'}</option>
+        {modes.map(m=><option key={m.code} value={m.code}>{m.name[ru?'ru':'en']}</option>)}
+      </select>}
+    </div>
+    {showLineups && defenses.panel}
+    <details className="text-sm space-y-2">
+      <summary className="cursor-pointer py-2 font-semibold">{ru?'Что означают показатели':'Metric definitions'}</summary>
+      <dl className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] px-4">
+        {columns.map(([key,label])=><div key={key} className="grid gap-1 py-3 sm:grid-cols-[13rem_1fr]">
+          <dt className="font-semibold">{label}</dt>
+          <dd className="text-[var(--foreground-soft)]">{meanings[key]?.[ru?0:1]}</dd>
+        </div>)}
+      </dl>
+    </details>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {[[ru ? 'Очки' : 'Points', format(total, 'points')], [ru ? 'Атаки' : 'Attacks', total.attacks],
         [ru ? 'Успешность' : 'Win rate', format(total, 'successPercent')],
@@ -171,6 +229,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
               {ru ? 'Игрок' : 'Player'}{sort.key === 'name' && sort.desc ? <ArrowDown size={14}/> : <ArrowUp size={14} className={sort.key === 'name' ? '' : 'opacity-40'}/>}
             </button>
           </th>
+            {showLineups && <th className="text-left">{ru?'Состав':'Lineup'}</th>}
             {columns.map(([key, label]) => <th key={key} aria-sort={sort.key !== key ? 'none' : sort.desc ? 'descending' : 'ascending'}>
               <button className="inline-flex items-center gap-1 whitespace-nowrap p-3 hover:text-[var(--accent-text)]"
                 onClick={() => setSort({ key, desc: sort.key !== key || !sort.desc })}>
@@ -180,14 +239,15 @@ export default function WarStatistics({ path, team, manage = false, accountCell 
         </thead>
         <tbody>{rows.map(p => <tr key={p.name} className="border-t border-[var(--border)] hover:bg-[var(--surface-hover)]">
           <th className="sticky left-0 min-w-40 max-w-48 bg-[var(--surface)] p-3 text-left"><bdi className="[overflow-wrap:anywhere]">{p.name}</bdi>{accountCell?.(p.name)}</th>
+          {showLineups && <td className="text-left">{defenses.cell(p.name)}</td>}
           {columns.map(([key]) => <td key={key} className="whitespace-nowrap p-3">{format(p.metrics, key)}</td>)}
         </tr>)}</tbody>
         <tfoot><tr className="border-t border-[var(--border)] font-bold">
           <td className="sticky left-0 bg-[var(--surface)] p-3 text-left">{ru ? 'Все игроки' : 'All players'}</td>
+          {showLineups && <td/>}
           {columns.map(([key]) => <td key={key} className="p-3">{format(total, key)}</td>)}
         </tr></tfoot>
       </table>
     </div> : <p>{search ? (ru ? 'Нет совпадений.' : 'No matches.') : (ru ? 'Сохраните атаки, чтобы увидеть статистику.' : 'Save attacks to see statistics.')}</p>}
-    <p className="text-xs text-[var(--foreground-soft)]">{ru ? 'Успешность — доля шотов и добивов среди атак с известным исходом. Оценки по очкам приблизительные.' : 'Win rate includes one-shots and cleanups among attacks with known outcomes. Score estimates are approximate.'}</p>
   </section>;
 }
