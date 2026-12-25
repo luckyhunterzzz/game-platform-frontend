@@ -35,16 +35,20 @@ export function closest(name: string, names: string[]) {
   return match;
 }
 
-export default function NicknameField({ value, names, onChange, label, ru, className, title }: {
+export default function NicknameField({ value, names, onChange, label, ru, className, title, known }: {
+  known?: string[];
   value: string; names: string[]; onChange: (value: string, selected?: boolean) => void; label: string;
   ru: boolean; className: string; title: string;
 }) {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
   const id = useId();
-  const query = key(value);
-  const options = open ? names.filter(name => key(name).includes(query))
+  const [typing,setTyping] = useState(false);
+  const query = typing ? key(value) : '';
+  const sorted = (items:string[]) => open ? [...new Set(items)].filter(name => name && key(name).includes(query))
     .sort((a, b) => a.localeCompare(b, ru ? 'ru' : 'en', { sensitivity: 'base', numeric: true })) : [];
+  const first = sorted(known ?? []);
+  const options = [...first,...sorted(names).filter(n => !first.includes(n))];
   if (open && !options.length && value) {
     const similar = closest(value, names);
     if (similar) options.push(similar);
@@ -58,9 +62,9 @@ export default function NicknameField({ value, names, onChange, label, ru, class
       aria-autocomplete="list" aria-activedescendant={options[cursor] ? id + cursor : undefined}
       autoComplete="off" spellCheck={false} value={value} maxLength={128} title={title}
       className={className} placeholder={ru ? 'Введите имя' : 'Enter name'}
-      onFocus={e => { setOpen(true); setCursor(0); e.currentTarget.select(); }}
+      onFocus={e => { setTyping(false); setOpen(true); setCursor(0); e.currentTarget.select(); }}
       onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
-      onChange={e => { setCursor(0); setOpen(true); onChange(e.target.value); }}
+      onChange={e => { setTyping(true); setCursor(0); setOpen(true); onChange(e.target.value); }}
       onKeyDown={e => {
         if (e.key === 'Escape') setOpen(false);
         if (e.key === 'Enter' && options[cursor]) { e.preventDefault(); choose(options[cursor]); }
@@ -72,9 +76,13 @@ export default function NicknameField({ value, names, onChange, label, ru, class
         }
       }} />
     {open && options.length > 0 && <div role="listbox" id={id} className="mt-1 max-h-36 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--surface-strong)] p-1 shadow-lg">
-      {options.map((name, i) => <button key={name} type="button" tabIndex={-1} role="option" id={id + i}
+      {options.map((name, i) => <div key={name}>
+        {known && (i === 0 || i === first.length) && <div className="border-t border-[var(--border)] p-2 text-xs opacity-70">
+          {i < first.length ? (ru?'Альянс':'Alliance') : (ru?'Текущая война':'Current war')}
+        </div>}
+        <button type="button" tabIndex={-1} role="option" id={id + i}
         aria-selected={i === cursor} onMouseDown={e => e.preventDefault()} onClick={() => choose(name)}
-        className="block w-full rounded-lg px-2 py-1.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-blue-500/15 aria-selected:bg-blue-500/15"><bdi>{name}</bdi></button>)}
+        className="block w-full rounded-lg px-2 py-1.5 text-left text-xs [overflow-wrap:anywhere] hover:bg-blue-500/15 aria-selected:bg-blue-500/15"><bdi>{name}</bdi></button></div>)}
     </div>}
   </div>;
 }

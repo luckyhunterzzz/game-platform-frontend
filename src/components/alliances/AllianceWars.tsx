@@ -10,8 +10,9 @@ import { useI18n } from '@/lib/i18n/i18n-context';
 import { ALLIANCES_API, type Alliance } from './alliance';
 import ScreenshotRecognition from '@/components/recognition/ScreenshotRecognition';
 import WarStatistics from './WarStatistics';
+import { ModeBadge, ModePicker } from './WarModes';
 
-type NewWar = { warDate: string; opponentName: string; teamSize: number; opponentSize: number };
+type NewWar = { mode: string | null; warDate: string; opponentName: string; teamSize: number; opponentSize: number };
 type War = NewWar & { id: string; teamAverage: number | null; opponentAverage: number | null };
 type History = { items: War[]; total: number; hasNext: boolean };
 const button = 'rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold disabled:opacity-50';
@@ -26,7 +27,8 @@ function today() {
 export default function AllianceWars({ alliance }: { alliance: Alliance }) {
   const { locale } = useI18n();
   const ru = locale === 'ru';
-  const { apiJson, apiPostJson, apiDeleteVoid } = useApi();
+  const { apiJson, apiPostJson, apiDeleteVoid, apiPutJson } = useApi();
+  const [editingMode,setEditingMode] = useState(false);
   const { userId } = useAuth();
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState('');
@@ -88,6 +90,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
     if (saving) return;
     const form = new FormData(event.currentTarget);
     const input = {
+      mode: String(form.get('mode')),
       warDate: String(form.get('warDate')),
       opponentName: String(form.get('opponentName')).trim(),
       teamSize: Number(form.get('teamSize')),
@@ -123,6 +126,39 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
           {new Date(selected.warDate + 'T00:00:00').toLocaleDateString(locale, { dateStyle: 'long' })}
         </time>
       </div>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <ModeBadge code={selected.mode} ru={ru} />
+        {alliance.role !== 'OBSERVER' && <button className={button} disabled={saving}
+          onClick={() => { setEditingMode(!editingMode); setError(''); }}>{editingMode ? (ru?'Отмена':'Cancel') : (ru?'Изменить режим':'Edit mode')}</button>}
+      </div>
+      {editingMode && <form className="mb-4" onSubmit={async e => {
+        e.preventDefault();
+        const mode = new FormData(e.currentTarget).get('mode');
+        if (typeof mode !== 'string' || !mode) {
+          setError(ru?'Выберите режим войны.':'Select a war mode.');
+          return;
+        }
+        setError('');
+        setSaving(true);
+        try {
+          const updated = await apiPutJson<{mode:string},War>(path+'/'+selected.id+'/mode',{mode});
+          setSelected(current => current?.id === updated.id ? updated : current);
+          setEditingMode(false);
+          load(request.page);
+        } catch (reason) {
+          const status = reason instanceof ApiError ? reason.status : 0;
+          const message = status === 403 ? (ru?'Недостаточно прав для изменения режима.':'You cannot change this mode.')
+            : status === 400 ? (ru?'Сервер отклонил выбранный режим.':'The server rejected this mode.')
+            : status ? (ru?'Не удалось сохранить режим.':'Could not save mode.')
+            : (ru?'Не удалось подтвердить сохранение. Обновите историю войн.':'Save not confirmed. Refresh war history.');
+          setError(status ? message+' (HTTP '+status+')' : message);
+        }
+        finally { setSaving(false); }
+      }}>
+        <ModePicker ru={ru} value={selected.mode} />
+        <button disabled={saving} className={primary+' mt-2'}>{ru?'Сохранить':'Save'}</button>
+        {error && <p role="alert">{error}</p>}
+      </form>}
       <div className="mb-5 grid gap-2 text-sm sm:grid-cols-2">
         {[selected.teamSize, selected.opponentSize].map((size, i) => (
           <div key={i} className={`rounded-lg border-l-4 bg-[var(--surface-strong)] p-3 ${i ? 'border-rose-400' : 'border-blue-500'}`}>
@@ -134,7 +170,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
         ))}
       </div>
       <ScreenshotRecognition key={selected.id} sizes={{ blue: selected.teamSize, red: selected.opponentSize }} warPath={path + '/' + selected.id} readOnly={alliance.role === 'OBSERVER'}
-        onBack={() => setSelected(null)} />
+        onBack={() => { setEditingMode(false); setSelected(null); }} />
     </section>
   );
 
@@ -162,6 +198,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
             <label className="min-w-0 sm:col-span-2">{ru ? 'Дата войны' : 'War date'}
               <input className={field} type="date" name="warDate" required defaultValue={today()} />
             </label>
+            <ModePicker ru={ru} />
             {(['team', 'opponent'] as const).map(side => (
               <div key={side} className="min-w-0 space-y-3">
                 <label className="block">{side === 'team' ? (ru ? 'Наш альянс' : 'Our alliance') : (ru ? 'Соперник' : 'Opponent')}
@@ -199,6 +236,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
             {history.items.map(war => (
               <li key={war.id} className="rounded-xl border border-[var(--border)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
+                <ModeBadge code={war.mode} ru={ru} />
                 <time dateTime={war.warDate} className="text-sm text-[var(--foreground-soft)]">
                   {new Date(war.warDate + 'T00:00:00').toLocaleDateString(locale, { dateStyle: 'long' })}
                 </time>

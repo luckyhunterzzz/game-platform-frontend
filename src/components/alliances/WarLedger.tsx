@@ -9,13 +9,15 @@ import WarStatistics from './WarStatistics';
 import type { RosterEntry } from '../recognition/NicknameField';
 
 type Props = {
+  opponentSize: number;
   players: RosterEntry[]; accountsChanged: () => void; maxAccounts: number;
   path: string; war: War; disabled: boolean; readOnly: boolean;
   correct: (i: number, outcome: string) => void;
   edit: () => void; refresh: () => void; rename: (name: string, team: Team) => void;
 };
 
-export default function WarLedger({ path, war, disabled, readOnly, edit, refresh, rename, correct, players, accountsChanged, maxAccounts }: Props) {
+export default function WarLedger({ path, war, disabled, readOnly, edit, refresh, rename, correct, players, accountsChanged, maxAccounts, opponentSize }: Props) {
+  const [accountVersion, setAccountVersion] = useState(0);
   const [changing, setChanging] = useState<number>();
   const [explain, setExplain] = useState<number>();
   const ru = useI18n().locale === 'ru';
@@ -29,6 +31,7 @@ export default function WarLedger({ path, war, disabled, readOnly, edit, refresh
     try {
       await apiPutJson<{ name: string; accounts: number }, void>(path + '/accounts', { name, accounts });
       accountsChanged();
+      setAccountVersion(n => n + 1);
     } catch {
       setAccountError(true);
     } finally {
@@ -95,7 +98,13 @@ export default function WarLedger({ path, war, disabled, readOnly, edit, refresh
       <button className="ml-auto font-semibold" onClick={() => setTab('BLUE')}>{ru ? 'Настроить аккаунты' : 'Set accounts'}</button>
     </div>}
     {accountError && <p role="alert">{ru ? 'Не удалось сохранить число аккаунтов.' : 'Could not save account count.'}</p>}
+    {tab === 'history' && !readOnly && attacks.length > 0 && <p className="text-sm text-[var(--foreground-soft)]">
+      {ru ? 'Чтобы добавить составы, выберите команду и откройте «Оборона». Сохраните изменения перед сменой команды.' :
+        'Select a team and open Defense to add lineups. Save changes before switching teams.'}
+    </p>}
     {tab !== 'history' ? <WarStatistics key={tab} team={tab} path={path}
+      history={war.revision} manage={!readOnly && !disabled && !outdated && !updating}
+      accountVersion={accountVersion} capacity={tab === 'BLUE' ? maxAccounts : opponentSize}
       accountCell={tab !== 'BLUE' ? undefined : name => {
         const entry = players.find(p => p.name === name);
         if (!entry) return null;

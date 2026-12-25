@@ -1,14 +1,11 @@
 'use client';
 
-import { LayoutDashboard, ScanText } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMemo } from 'react';
 import { useAppSidebar } from '@/components/AppShell';
 import AppSidebarMenu, { type SidebarMenuItem } from '@/components/AppSidebarMenu';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import AdminPublicationsHomeSection from '@/components/publications/AdminPublicationsHomeSection';
-import ScreenshotRecognition from '@/components/recognition/ScreenshotRecognition';
 import { useAuth } from '@/lib/auth-context';
 import { useI18n } from '@/lib/i18n/i18n-context';
 
@@ -101,43 +98,10 @@ export default function AdminHomePage() {
             </div>
           </div>
         ) : (
-          <Suspense fallback={<LoadingScreen />}>
-            <AdminWorkspace />
-          </Suspense>
+          <AdminPublicationsHomeSection />
         )}
       </main>
     </div>
   );
 }
 
-function AdminWorkspace() {
-  const { locale } = useI18n();
-  const recognition = useSearchParams().get('tab') === 'recognition';
-  const tabs = [
-    { href: '/admin/home', label: locale === 'ru' ? 'Управление' : 'Overview', icon: LayoutDashboard, active: !recognition },
-    { href: '/admin/home?tab=recognition', label: locale === 'ru' ? 'Распознавание' : 'Recognition', icon: ScanText, active: recognition },
-  ];
-
-  return (
-    <>
-      <nav className="mx-auto mb-6 w-full max-w-7xl px-4">
-        <div className="flex gap-5 border-b border-[var(--border)]">
-          {tabs.map(({ href, label, icon: Icon, active }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current={active ? 'page' : undefined}
-              className={`-mb-px flex items-center gap-2 border-b-2 pb-3 text-sm font-semibold transition ${active
-                ? 'border-current text-[var(--accent-text)]'
-                : 'border-transparent text-[var(--foreground-soft)] hover:text-[var(--foreground)]'}`}
-            >
-              <Icon size={17} aria-hidden />
-              {label}
-            </Link>
-          ))}
-        </div>
-      </nav>
-      {recognition ? <ScreenshotRecognition /> : <AdminPublicationsHomeSection />}
-    </>
-  );
-}

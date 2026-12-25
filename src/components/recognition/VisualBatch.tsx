@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import NicknameField from './NicknameField';
 import type { PercentCrop } from 'react-image-crop';
 import type { useApi } from '@/lib/use-api';
 import { type Team, teamColor } from './war';
@@ -42,7 +43,7 @@ export async function scanBatch(files: File[], path: string, crop: PercentCrop,
         return canvas.toDataURL();
       }
       for (const p of page.added) {
-        players.push({ ...p, name: p.name.trim().slice(0,128) || (p.team === 'RED' ? 'UNKNOWN' : ''),
+        players.push({ ...p, name: p.name.trim().slice(0,128),
           picture: picture(p.x,p.y,p.width,p.height) });
       }
       let n = Math.min(accepted.length,page.rows.length);
@@ -57,7 +58,8 @@ export async function scanBatch(files: File[], path: string, crop: PercentCrop,
   return { players, rows, count: files.length };
 }
 
-export function GroupReview({ data, ru, panel, confirm }: {
+export function GroupReview({ data, ru, panel, confirm, known, opponents }: {
+  known: string[]; opponents: string[];
   data: VisualBatch; ru: boolean; panel: string; confirm: (draft: Draft[]) => void;
 }) {
   const [names,setNames] = useState(() => data.players.map(p => p.name));
@@ -88,9 +90,13 @@ export function GroupReview({ data, ru, panel, confirm }: {
           <div key={i} className="grid grid-cols-[40%_1fr_auto] items-center gap-2 border-b border-[var(--border)] py-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="max-h-8 max-w-full" src={p.picture} alt={'#'+(i+1)} />
-            <input aria-label={(ru ? 'Ник ' : 'Name ')+(i+1)} autoComplete="off" maxLength={128} value={names[i]} placeholder={ru ? 'Введите ник' : 'Enter name'}
-              className="min-w-0 rounded-lg bg-[var(--input-bg)] p-2" onChange={e => setNames(names.map((v,j) => i===j ? e.target.value : v))} />
+            <NicknameField label={(ru ? 'Ник ' : 'Name ')+(i+1)} title={p.name} value={names[i]} ru={ru}
+              known={team==='BLUE'?known:[]}
+              names={[...(team==='RED'?opponents:[]), ...names.filter((_,j)=>i!==j && data.players[j].team===team).map(n=>n.trim())]}
+              className="w-full min-w-0 rounded-lg bg-[var(--input-bg)] p-2" onChange={name => setNames(names.map((v,j) => i===j ? name : v))} />
             <span className="text-xs">×{rows.filter(h => h.left===i || h.right===i).length}</span>
+            {names[i].trim() && names.some((n,j)=>j!==i && data.players[j].team===team && n.trim()===names[i].trim()) &&
+              <span className="col-span-3 text-xs text-[var(--warning-text)]">{ru?'Одинаковый ник. Статистика будет общей.':'Same name. Statistics will be combined.'}</span>}
             {p.similar != null && names[p.similar] && names[p.similar] !== names[i] &&
               <button type="button" className="col-span-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-500/10 p-2 text-xs text-[var(--warning-text)]"
                 onClick={() => setNames(names.map((v,j) => i===j ? names[p.similar!] : v))}>
