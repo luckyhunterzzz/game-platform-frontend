@@ -47,7 +47,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
     if (alliance && match && match.reason !== 'SIMILAR') return match.name;
     if (alliance && team === 'BLUE' && text) return text;
     const local = suggest(teams[team], text, left ? row.leftPattern : row.rightPattern);
-    return local || text || (alliance && team === 'RED' ? 'UNKNOWN' : '');
+    return local || text || '';
   }
   const [typing, setTyping] = useState(false);
   const [values, updateValues] = useState<Draft[]>(() => draft ?? (rows?.length ? rows.map((row, i) => ({
@@ -102,9 +102,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
       next.leftPattern = next.rightPattern = null;
       if (alliance) {
         const blue = team === 'BLUE' ? 'leftName' : 'rightName';
-        const red = team === 'BLUE' ? 'rightName' : 'leftName';
         if (next[blue] === 'UNKNOWN') next[blue] = '';
-        if (!next[red].trim()) next[red] = 'UNKNOWN';
       }
       return next;
     }));
