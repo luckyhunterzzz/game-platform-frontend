@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApi } from '@/lib/use-api';
 import { ask } from './ask';
 import DefenseHeroModal from './DefenseHeroModal';
+import ScanProgress, {scanError} from '../recognition/ScanProgress';
 import { closest } from '../recognition/NicknameField';
 import type { Team } from '../recognition/war';
 
@@ -31,6 +32,9 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
   const [data,setData] = useState<{ heroes:Hero[]; saved:Saved[] }>();
   const [rows,setRows] = useState<Draft[]>([]);
   const [busy,setBusy] = useState('');
+  const [progress,setProgress]=useState<{total:number;done:number}>();
+  const [issues,setIssues]=useState<string[]>([]);
+  const rowNodes=useRef<(HTMLDivElement|null)[]>([]);
   const [notice,setNotice] = useState('');
   const [failed,setFailed] = useState(false);
   const [reload,setReload] = useState(0);
@@ -65,6 +69,15 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
     :'Multiple accounts share this name. We cannot identify which lineup was attacked, so these lineups are excluded from defense statistics.';
   const valid = names.filter(n=>!/^(unknown|неизвестный|неизвестно|\?{1,3})$/i.test(n));
   const options = [...valid].sort((a,b)=>a.localeCompare(b,ru?'ru':'en',{numeric:true}));
+  const used=new Set([...rows.map(r=>r.name),...(data?.saved.filter(s=>s.ids.length).map(s=>s.name)??[])]);
+  const unused=options.filter(n=>!used.has(n));
+  const playerOptions=<>
+    {!!unused.length && <optgroup label={ru?'Без обороны':'Unassigned'}>
+      {unused.map(n=><option key={n} value={n}>{n}</option>)}
+    </optgroup>}
+    {!!unused.length && <option disabled value="__divider__">────────────</option>}
+    <optgroup label={ru?'Все игроки':'All players'}>{options.map(n=><option key={n} value={n}>{n}</option>)}</optgroup>
+  </>;
   const filled = valid.reduce((sum,n)=>sum+lineups(n).length,0);
   function edit(i:number, patch:Partial<Draft>) {
     setRows(old=>old.map((row,j)=>i===j?{...row,...patch}:row));
@@ -74,6 +87,8 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
     const controller = new AbortController();
     const {signal} = controller;
     request.current = controller;
+    setProgress({total:0,done:0});
+    setIssues([]);
     setNotice('');
     setBusy(ru?'Подготовка портретов…':'Preparing portraits…');
     try {
@@ -81,17 +96,25 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
       while (!ready) {
         signal.throwIfAborted();
         const page = await apiPostJson<object,{ready:boolean;loaded:number;skipped:number}>(base+'/prepare',{}, {signal});
-        setBusy((ru?'Превью · ':'Previews · ')+page.loaded);
+        setBusy((ru?'Подготовка превью · ':'Preparing previews · ')+page.loaded);
         ready = page.ready;
         if (ready && page.skipped) setNotice((ru?'Недоступно превью · ':'Unavailable previews · ')+page.skipped);
       }
       const drafts:Draft[] = [];
+      const failures:string[]=[];
       for (const [i,file] of files.entries()) {
         signal.throwIfAborted();
+        setProgress({total:files.length,done:i});
         setBusy(`${file.name} · ${i+1}/${files.length}`);
+        try {
+        if(!['image/png','image/jpeg'].includes(file.type)){
+          failures.push(file.name+' · '+(ru?'Нужен PNG или JPEG':'Use PNG or JPEG'));
+          continue;
+        }
         const body = new FormData();
         body.append('file',file);
         const scans = await apiPostFormData<Scan[]>(base+'/scan?team='+team,body,{signal});
+        if(!scans.length) throw new Error('No defenses');
         const bitmap = await createImageBitmap(file);
         try {
           for (const item of scans) {
@@ -107,12 +130,18 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
               suggested:!name && item.nickname ? closest(item.nickname,valid) : ''});
           }
         } finally { bitmap.close(); }
+        } catch(reason) {
+          signal.throwIfAborted();
+          failures.push(file.name+' · '+scanError(reason,ru,true));
+        }
       }
       signal.throwIfAborted();
-      if (!drafts.length) setNotice(ru?'Команды выбранной стороны не найдены.':'No teams found for this side.');
+      setIssues(failures);
+      setProgress(failures.length?undefined:{total:files.length,done:files.length});
       setRows(old=>[...old,...drafts]);
-    } catch (e) {
-      if (!signal.aborted) setNotice(e instanceof Error?e.message:'Scan error');
+    } catch {
+      setProgress(undefined);
+      if (!signal.aborted) setIssues([ru?'Не удалось подготовить превью героев. Повторите позже.':'Could not prepare hero previews. Try again later.']);
     } finally {request.current=null;setBusy('');}
   }
 
@@ -126,6 +155,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
       if (!await ask(ru,message)) return;
     }
     setBusy(ru?'Сохранение…':'Saving…');
+    setProgress(undefined);
     setNotice('');
     try {
       const edits = changes.map(d=>({name:d.name,revision:d.target==='new'?null:d.target??null,
@@ -143,10 +173,22 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
     finally {setBusy('');}
   }
 
-  const invalid = (d:Draft)=> !valid.includes(d.name) ||
-    (!d.target && lineups(d.name).length>0) ||
-    (!!d.target && d.target!=='new' && (!lineups(d.name).some(s=>s.revision===d.target) || rows.some(r=>r!==d && r.target===d.target))) ||
-    d.ids.length!==5 || d.ids.some(id=>!heroes.has(id));
+  function problem(d:Draft) {
+    const errors:string[]=[];
+    if(!valid.includes(d.name)) errors.push(ru?'Выберите игрока':'Choose a player');
+    if(!d.target && lineups(d.name).length) errors.push(ru?'Выберите добавление или замену':'Select add or replace');
+    if(d.target && d.target!=='new'){
+      if(!lineups(d.name).some(s=>s.revision===d.target)) errors.push(ru?'Заново выберите состав':'Select lineup again');
+      if(rows.some(r=>r!==d && r.target===d.target)) errors.push(ru?'Этот состав заменяется дважды':'Duplicate replacement');
+    }
+    const missing=[1,2,3,4,5].filter(n=>!heroes.has(d.ids[n-1]));
+    if(missing.length) errors.push((ru?'Выберите героя на позиции ':'Choose a hero in slot ')+missing.join(', '));
+    if(d.ids.length!==5) errors.push(ru?'Нужно пять позиций':'Five slots required');
+    return errors.join(' · ');
+  }
+  const problems=rows.map(problem);
+  const badCount=problems.filter(Boolean).length;
+  const overLimit=rows.length>30 || filled+rows.filter(r=>!r.target||r.target==='new').length>30;
   const choices = pick ? rows[pick.row]?.scan?.slots[pick.slot]?.matches??[] : [];
   function choose(id:number) {
     if (!pick) return;
@@ -178,9 +220,13 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
               onChange={e=>{void scan(Array.from(e.target.files??[]));e.target.value='';}} />
           </label>
           <button className={button} disabled={!!busy} onClick={()=>openEditor('')}>{ru?'+ Вручную':'+ Manual'}</button>
-          {busy && <button className={button} onClick={()=>request.current?.abort()}>{ru?'Остановить':'Stop'}</button>}
+          {busy && progress && <button className={button} onClick={()=>request.current?.abort()}>{ru?'Остановить':'Stop'}</button>}
         </div>
-        {rows.map((d,i)=><div className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] pt-3" key={i}>
+        {progress && <ScanProgress ru={ru} {...progress} label={busy||(ru?'Обороны распознаны':'Defenses scanned')}/>}
+        {issues.map((message,i)=><p key={i} role="alert" className="break-words text-[var(--danger-text)]">{message}</p>)}
+        {rows.map((d,i)=><div ref={node=>{rowNodes.current[i]=node;}} tabIndex={-1}
+          className="flex scroll-mt-24 flex-wrap items-center gap-3 border-t border-[var(--border)] pt-3 focus:ring-2 focus:ring-red-400" key={i}>
+          <strong>№{i+1}</strong>
           {d.picture && <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className="w-44 rounded" alt={d.scan?.nickname??''} src={d.picture}/>
@@ -190,7 +236,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
             <select className={field} aria-label={ru?'Игрок':'Player'} disabled={!!busy} value={d.name}
               onChange={e=>edit(i,{name:e.target.value,target:undefined})}>
               <option value="">{ru?'Выберите игрока':'Select player'}</option>
-              {options.map(n=><option key={n}>{n}</option>)}
+              {playerOptions}
             </select>
             {d.suggested && !d.name && <button className="text-[var(--accent-text)]" onClick={()=>edit(i,{name:d.suggested})}>{ru?'Выбрать':'Use'} {d.suggested}</button>}
             {!!lineups(d.name).length && <select className={field+' mt-2'} disabled={!!busy} value={d.target??''}
@@ -200,15 +246,23 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
               {lineups(d.name).map((s,j)=><option key={s.revision} value={s.revision!}>{ru?'Заменить состав №':'Replace lineup #'}{j+1}</option>)}
             </select>}
             {d.name && shared(d.name) && <p className="mt-1 max-w-72 text-xs text-[var(--warning-text)]">{warning}</p>}
-            {d.name && invalid(d) && <p className="text-[var(--warning-text)]">{ru?'Проверьте состав и выбор действия':'Check lineup and selected action'}</p>}
+            {problems[i] && <p className="mt-1 max-w-64 text-[var(--danger-text)]">{problems[i]}</p>}
           </div>
-          <div className="flex gap-1">{d.ids.map((id,j)=><button key={j} className="rounded border border-[var(--border)] hover:border-blue-500"
+          <div className="flex gap-1">{d.ids.map((id,j)=><button key={j} className={'rounded border hover:border-blue-500 '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
             disabled={!!busy} aria-label={(ru?'Позиция ':'Position ')+(j+1)} onClick={()=>{
               setPick({row:i,slot:j});setQuery('');dialog.current?.showModal();
             }}><Portrait hero={heroes.get(id)} ru={ru}/></button>)}</div>
           <button disabled={!!busy} className={button} onClick={()=>setRows(rows.filter(r=>r!==d))}>{ru?'Убрать':'Discard'}</button>
         </div>)}
-        {!!rows.length && <button disabled={!!busy||rows.some(invalid)||rows.length>30} className={button+' bg-blue-600 text-white'}
+        {overLimit && <p role="alert" className="text-[var(--danger-text)]">{ru?'Максимум 30 оборон. Уберите лишние строки или выберите замену.':'Maximum 30 defenses. Remove extra rows or replace existing lineups.'}</p>}
+        {badCount>0 && <div className="rounded-xl border border-red-500/40 bg-red-500/5 p-3">
+          <strong>{ru?'Исправьте составы':'Fix lineups'} · {badCount}/{rows.length}</strong>
+          {problems.map((msg,i)=>msg && <button key={i} className="block py-1 text-left underline underline-offset-4" onClick={()=>{
+            rowNodes.current[i]?.focus({preventScroll:true});
+            rowNodes.current[i]?.scrollIntoView({block:'center'});
+          }}>№{i+1} {rows[i].name} — {msg}</button>)}
+        </div>}
+        {!!rows.length && <button disabled={!!busy||badCount>0||overLimit} className={button+' bg-blue-600 text-white'}
           onClick={()=>save(rows)}>{ru?'Сохранить составы':'Save lineups'} · {rows.length}</button>}
         <dialog ref={editor} aria-labelledby="lineup-title" onCancel={e=>{if(busy)e.preventDefault();}}
           onClose={()=>setManual(undefined)}
@@ -218,20 +272,22 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
             <select className={field} disabled={!!busy || manual.target!=='new'} value={manual.name}
               aria-label={ru?'Игрок':'Player'} onChange={e=>setManual({...manual,name:e.target.value})}>
               <option value="">{ru?'Выберите игрока':'Select player'}</option>
-              {options.map(n=><option key={n}>{n}</option>)}
+              {playerOptions}
             </select>
             {manual.name && (shared(manual.name)||(manual.target==='new' && lineups(manual.name).length>0)) &&
               <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-[var(--warning-text)]">{warning}</p>}
             <p className="text-sm">{ru?'Нажмите на позицию, чтобы выбрать героя.':'Tap a slot to choose a hero.'}</p>
             <div className="grid grid-cols-5 gap-2">{manual.ids.map((id,j)=>
-              <button key={j} disabled={!!busy} className="grid aspect-square place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface-strong)] text-xl hover:border-blue-500 [&_img]:size-full"
+              <button key={j} disabled={!!busy} className={'grid aspect-square place-items-center rounded-lg border bg-[var(--surface-strong)] text-xl hover:border-blue-500 [&_img]:size-full '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
                 aria-label={(ru?'Позиция ':'Slot ')+(j+1)} onClick={()=>{
                   setPick({row:-1,slot:j});setQuery('');dialog.current?.showModal();
                 }}>{id?<Portrait hero={heroes.get(id)} ru={ru}/>:'+'}</button>)}</div>
+            {problem(manual) && <p className="text-sm text-[var(--danger-text)]">{problem(manual)}</p>}
+            {manual.target==='new' && filled>=30 && <p role="alert">{ru?'Уже сохранено 30 оборон.':'30 defenses already saved.'}</p>}
             <p role="status">{busy||notice}</p>
             <div className="flex justify-end gap-2">
               <button className={button} disabled={!!busy} onClick={()=>editor.current?.close()}>{ru?'Отмена':'Cancel'}</button>
-              <button className={button+' bg-blue-600 text-white'} disabled={!!busy||invalid(manual)}
+              <button className={button+' bg-blue-600 text-white'} disabled={!!busy||!!problem(manual)||(manual.target==='new'&&filled>=30)}
                 onClick={()=>save([manual])}>{ru?'Сохранить':'Save'}</button>
             </div>
           </>}
@@ -247,7 +303,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
               <Portrait hero={h} ru={ru}/>{title(h,ru)} · #{h.id}</button>)}
         </dialog>
       </>}
-      <p role="status">{busy||notice}</p>
+      <p role="status">{progress?notice:busy||notice}</p>
     </section>;
 
   function cell(name:string) {
