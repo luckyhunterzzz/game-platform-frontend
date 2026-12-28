@@ -42,7 +42,7 @@ export function useAppSidebar(): [boolean, Dispatch<SetStateAction<boolean>>] {
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const menuRequestListenersRef = useRef(new Set<() => void>());
-  const isHeroSharePage =
+  const isSharePage = pathname.startsWith('/war/share/') ||
     pathname.startsWith('/heroes/share/') || pathname.startsWith('/profile/heroes/share/');
   const subscribeToMenuRequests = useCallback((listener: () => void) => {
     const listeners = menuRequestListenersRef.current;
@@ -57,7 +57,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     [subscribeToMenuRequests],
   );
 
-  if (isHeroSharePage) {
+  if (isSharePage) {
     return children;
   }
 
