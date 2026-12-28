@@ -17,7 +17,8 @@ type Metrics = {
   wins: number; failures: number; unknown: number; successPercent: number | null;
   needsReview: number; lastWar: string | null;
 };
-type Stats = { totals: Metrics; warsCreated: number; players: { name: string; metrics: Metrics }[] };
+export type SharedStats = { totals: Partial<Metrics>; players: { name: string; metrics: Partial<Metrics> }[] };
+type Stats = SharedStats & { warsCreated?: number };
 type Alias = { alias: string; canonicalName: string };
 const meanings: Partial<Record<keyof Metrics, [string,string]>> = {
   wars: ['Число войн, в которых игрок атаковал или защищался.', 'Wars in which the player attacked or defended.'],
@@ -41,28 +42,35 @@ const meanings: Partial<Record<keyof Metrics, [string,string]>> = {
 };
 const control = 'min-w-0 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-3 py-2 text-sm disabled:opacity-50';
 
-export default function WarStatistics({ path, team, manage = false, accountCell, history = '', capacity = 0, accountVersion }: {
+export default function WarStatistics({ path, team, shared, sharedLineup, manage = false, accountCell, history = '', capacity = 0, accountVersion }: {
+  shared?: SharedStats;
+  sharedLineup?: (name: string) => React.ReactNode;
   history?: string; capacity?: number; accountVersion?: number;
   path: string; team?: Team; manage?: boolean; accountCell?: (name: string) => React.ReactNode;
 }) {
   const { locale } = useI18n();
   const ru = locale === 'ru';
   const { apiJson, apiPostJson, apiDeleteVoid } = useApi();
-  const [data, setData] = useState<Stats>();
+  const [loaded, setData] = useState<Stats>();
+  const data: Stats | undefined = shared ?? loaded;
   const [mode, setMode] = useState('');
-  const [view, setView] = useState<'all' | 'attack' | 'defense'>('all');
-  const showLineups = !!team && view === 'defense';
-  const defenses = useDefenses({path, team: team ?? 'BLUE', history: showLineups ? history : '',
+  const scope = !shared ? 'all' : shared.totals.attacks === undefined ? 'defense'
+    : shared.totals.defenses === undefined ? 'attack' : 'all';
+  const [view, setView] = useState<'all' | 'attack' | 'defense'>(scope);
+  const defenseView = !!team && view === 'defense';
+  const defenses = useDefenses({path, team: team ?? 'BLUE', history: defenseView && !shared ? history : '',
     names: data?.players.map(p => p.name) ?? [], ru, manage, capacity, accountVersion});
+  const lineupCell = defenseView ? (shared ? sharedLineup : defenses.cell) : undefined;
   const [aliases, setAliases] = useState<Alias[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<{ key: keyof Metrics | 'name'; desc: boolean }>({ key: 'points', desc: true });
+  const [sort, setSort] = useState<{ key: keyof Metrics | 'name'; desc: boolean }>({ key: scope === 'defense' ? 'defenses' : 'points', desc: true });
 
   useEffect(() => {
+    if (shared) return;
     const request = new AbortController();
     const options = { signal: request.signal, cache: 'no-store' as const };
     Promise.all([
@@ -74,7 +82,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
       setAliases(links);
     }).catch(() => { if (!request.signal.aborted) setFailed(true); });
     return () => request.abort();
-  }, [apiJson, path, revision, team, mode]);
+  }, [apiJson, path, revision, team, mode, shared]);
 
   function reload() {
     setData(undefined);
@@ -139,12 +147,12 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
     if (sort.key === 'name') return (sort.desc ? -1 : 1) * a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' });
     const x = a.metrics[sort.key], y = b.metrics[sort.key];
     if (x === y) return a.name.localeCompare(b.name, locale);
-    if (x === null || y === null) return x === null ? 1 : -1;
+    if (x == null || y == null) return x == null ? 1 : -1;
     return (x < y ? -1 : 1) * (sort.desc ? -1 : 1);
   });
-  function format(m: Metrics, key: keyof Metrics) {
+  function format(m: Partial<Metrics>, key: keyof Metrics) {
     const n = m[key];
-    if (n === null) return '—';
+    if (n == null) return '—';
     if (typeof n === 'string') return new Date(n + 'T00:00:00').toLocaleDateString(locale);
     return n.toLocaleString(locale) + (key === 'successPercent' || key === 'resistance' ? '%' : '');
   }
@@ -153,7 +161,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
     ? ['defenses','resistance','hitsPerKill'] : ['points','attacks','successPercent'];
   return <section className="space-y-4">
     <div className="flex flex-wrap gap-2">
-      {(['all','attack','defense'] as const).map((v,i) =>
+      {(['all','attack','defense'] as const).map((v,i) => (scope === 'all' || scope === v) &&
         <button key={v} className={control+' aria-pressed:!bg-blue-600 aria-pressed:text-white'} aria-pressed={view===v}
           onClick={()=>{setView(v);setSort({key:v==='defense'?'defenses':'points',desc:true});}}>
           {(ru?['Общая','Атака','Оборона']:['Overview','Attack','Defense'])[i]}</button>)}
@@ -163,7 +171,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
         {modes.map(m=><option key={m.code} value={m.code}>{m.name[ru?'ru':'en']}</option>)}
       </select>}
     </div>
-    {showLineups && defenses.panel}
+    {defenseView && !shared && defenses.panel}
     <details className="text-sm space-y-2">
       <summary className="cursor-pointer py-2 font-semibold">{ru?'Что означают показатели':'Metric definitions'}</summary>
       <dl className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] px-4">
@@ -174,10 +182,11 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
       </dl>
     </details>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {[[ru ? 'Очки' : 'Points', format(total, 'points')], [ru ? 'Атаки' : 'Attacks', total.attacks],
+      {(scope !== 'all' ? (scope === 'attack' ? attack : defense).slice(0,4).map(([key,label]) => [label,format(total,key)]) :
+      [[ru ? 'Очки' : 'Points', format(total, 'points')], [ru ? 'Атаки' : 'Attacks', total.attacks],
         [ru ? 'Успешность' : 'Win rate', format(total, 'successPercent')],
         team ? [ru ? 'Атак по защите' : 'Hits received', total.defenses] : [ru ? 'Войны' : 'Wars', data.warsCreated]
-      ].map(([label, value]) => <div key={label} className="rounded-xl bg-[var(--surface-strong)] p-3 sm:p-4">
+      ]).map(([label, value]) => <div key={label} className="rounded-xl bg-[var(--surface-strong)] p-3 sm:p-4">
         <p className="text-xs text-[var(--foreground-soft)]">{label}</p>
         <p className="mt-1 text-xl font-bold tabular-nums">{value}</p>
       </div>)}
@@ -246,7 +255,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
               <dd className="font-bold tabular-nums">{format(p.metrics,key)}</dd>
             </div>)}
           </dl>
-          {showLineups && p.name && defenses.cell(p.name)}
+          {p.name && lineupCell?.(p.name)}
           <details>
             <summary className="cursor-pointer py-1 text-[var(--accent-text)]">{ru?'Все показатели':'All metrics'}</summary>
             <dl>{columns.map(([key,label])=><div key={key} className="flex justify-between gap-2 border-t border-[var(--border)] py-2">
@@ -263,7 +272,7 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
               {ru ? 'Игрок' : 'Player'}{sort.key === 'name' && sort.desc ? <ArrowDown size={14}/> : <ArrowUp size={14} className={sort.key === 'name' ? '' : 'opacity-40'}/>}
             </button>
           </th>
-            {showLineups && <th className="text-left">{ru?'Состав':'Lineup'}</th>}
+            {lineupCell && <th className="text-left">{ru?'Состав':'Lineup'}</th>}
             {columns.map(([key, label]) => <th key={key} aria-sort={sort.key !== key ? 'none' : sort.desc ? 'descending' : 'ascending'}>
               <button className="inline-flex items-center gap-1 whitespace-nowrap p-3 hover:text-[var(--accent-text)]"
                 onClick={() => setSort({ key, desc: sort.key !== key || !sort.desc })}>
@@ -273,15 +282,15 @@ export default function WarStatistics({ path, team, manage = false, accountCell,
         </thead>
         <tbody>{rows.map(p => <tr key={p.name} className="border-t border-[var(--border)] hover:bg-[var(--surface-hover)]">
           <th className="sticky left-0 min-w-40 max-w-48 bg-[var(--surface)] p-3 text-left"><bdi className="[overflow-wrap:anywhere]">{p.name}</bdi>{accountCell?.(p.name)}</th>
-          {showLineups && <td className="text-left">{defenses.cell(p.name)}</td>}
+          {lineupCell && <td className="text-left">{lineupCell(p.name)}</td>}
           {columns.map(([key]) => <td key={key} className="whitespace-nowrap p-3">{format(p.metrics, key)}</td>)}
         </tr>)}</tbody>
         <tfoot><tr className="border-t border-[var(--border)] font-bold">
           <td className="sticky left-0 bg-[var(--surface)] p-3 text-left">{ru ? 'Все игроки' : 'All players'}</td>
-          {showLineups && <td/>}
+          {lineupCell && <td/>}
           {columns.map(([key]) => <td key={key} className="p-3">{format(total, key)}</td>)}
         </tr></tfoot>
       </table>
-    </div></> : <p>{search ? (ru ? 'Нет совпадений.' : 'No matches.') : (ru ? 'Сохраните атаки, чтобы увидеть статистику.' : 'Save attacks to see statistics.')}</p>}
+    </div></> : <p>{search ? (ru ? 'Нет совпадений.' : 'No matches.') : shared ? (ru ? 'Пока нет данных.' : 'No data yet.') : (ru ? 'Сохраните атаки, чтобы увидеть статистику.' : 'Save attacks to see statistics.')}</p>}
   </section>;
 }

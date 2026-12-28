@@ -26,6 +26,15 @@ function Portrait({ hero,ru }: {hero?:Hero;ru:boolean}) {
     className="size-9 shrink-0 rounded object-cover" />;
 }
 
+export function DefensePortrait({ hero, ru, select }: { hero?: Hero; ru: boolean; select: (slug: string) => void }) {
+  if (!hero?.slug) return <Portrait hero={hero} ru={ru}/>;
+  return <button type="button" aria-label={title(hero,ru)} aria-haspopup="dialog"
+    className="rounded hover:ring-2 hover:ring-blue-400 focus-visible:ring-2 focus-visible:ring-blue-400"
+    onClick={() => select(hero.slug)}>
+    <Portrait hero={hero} ru={ru}/>
+  </button>;
+}
+
 export function useDefenses({path,team,history,names,ru,manage,capacity,accountVersion}:Props) {
   const { apiJson,apiPostFormData,apiPostJson,apiPutJson } = useApi();
   const base = path+'/defenses';
@@ -260,7 +269,8 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
             {d.name && shared(d.name) && <p className="mt-1 max-w-72 text-xs text-[var(--warning-text)]">{warning}</p>}
           </div>
           <div className="col-span-full row-start-3 @3xl:col-span-1 @3xl:col-start-4 @3xl:row-start-1">
-          <div className="mx-auto grid max-w-sm grid-cols-5 gap-1.5">{d.ids.map((id,j)=><button key={j} className={'grid aspect-square min-w-0 place-items-center overflow-hidden rounded-lg border hover:border-blue-500 [&_img]:size-full '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
+          <div className="mx-auto grid max-w-sm grid-cols-5 gap-1.5">{d.ids.map((id,j)=><button key={j}
+            className={'relative grid aspect-[3/4] w-full min-w-0 place-items-center rounded-lg border hover:border-blue-500 [&_img]:absolute [&_img]:inset-0 [&_img]:size-full [&_img]:object-contain '+(heroes.has(id)?'border-[var(--border)]':'border-red-500 ring-2 ring-red-500')}
             disabled={!!busy} aria-label={(ru?'Позиция ':'Position ')+(j+1)} onClick={()=>{
               setPick({row:i,slot:j});setQuery('');dialog.current?.showModal();
             }}><Portrait hero={heroes.get(id)} ru={ru}/></button>)}</div>
@@ -335,7 +345,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
         {list.length>1 && <strong>{ru?'Состав №':'Lineup #'}{index+1}</strong>}
         <div className="flex gap-1">{d.ids.map((id,i)=>{
         const h=heroes.get(id);
-        return h?<button key={i} type="button" className="rounded hover:ring-2 hover:ring-blue-400" onClick={()=>setSlug(h.slug)}><Portrait hero={h} ru={ru}/></button>:<span key={i}>#{id}</span>;
+        return h?<DefensePortrait key={i} hero={h} ru={ru} select={setSlug}/>:<span key={i}>#{id}</span>;
         })}</div>
         {manage && !busy && <div className="flex gap-3 text-[var(--accent-text)]">
           <button disabled={rows.some(r=>r.target===d.revision)} onClick={()=>openEditor(name,d)}>{ru?'Изменить':'Edit'}</button>

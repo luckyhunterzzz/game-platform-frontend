@@ -10,6 +10,7 @@ import { useI18n } from '@/lib/i18n/i18n-context';
 import { ALLIANCES_API, type Alliance } from './alliance';
 import ScreenshotRecognition from '@/components/recognition/ScreenshotRecognition';
 import WarStatistics from './WarStatistics';
+import WarShares from './WarShares';
 import { ModeBadge, ModePicker } from './WarModes';
 
 type NewWar = { mode: string | null; warDate: string; opponentName: string; teamSize: number; opponentSize: number };
@@ -128,6 +129,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <ModeBadge code={selected.mode} ru={ru} />
+        {alliance.role !== 'OBSERVER' && <WarShares key={selected.id} path={path + '/' + selected.id + '/shares'} />}
         {alliance.role !== 'OBSERVER' && <button className={button} disabled={saving}
           onClick={() => { setEditingMode(!editingMode); setError(''); }}>{editingMode ? (ru?'Отмена':'Cancel') : (ru?'Изменить режим':'Edit mode')}</button>}
       </div>
