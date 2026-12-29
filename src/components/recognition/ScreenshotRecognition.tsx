@@ -402,13 +402,13 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
     const start = performance.now();
     let page = 1;
     try {
-      const visual = await scanBatch(batch.files, warPath, whole ? INITIAL_CROP : crop, apiPostFormData,
+      const visual = await scanBatch(batch.files, warPath, whole ? INITIAL_CROP : crop, apiPostFormData, apiPostJson,
         controller.signal, n => { page = n; setProgress(n); });
       setDraft(undefined);
       setScanNumber(n => n+1);
       setResult({ ...size, visual, rawText: '', rows: [], processingTimeMs: Math.round(performance.now()-start) });
     } catch (reason) {
-      if (!controller.signal.aborted) setError((batch.files[page-1]?.name??'') + ' · ' +
+      if (!controller.signal.aborted) setError((batch.files[page-1]?.name ?? (ru ? 'Ники' : 'Names')) + ' · ' +
         scanError(reason,ru));
     } finally {
       request.current = null;
@@ -552,7 +552,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
       )}
       {showScanner && !readOnly && !editing && (!warPath || war) && <>
         {scanning && <ScanProgress ru={ru} total={batch && warPath?batch.files.length:1} done={Math.max(0,progress-1)}
-          label={(ru?'Распознавание атак · ':'Reading attacks · ')+(batch?.files[Math.max(0,progress-1)]?.name??source?.file.name??'')}/>}
+          label={batch && progress > batch.files.length ? (ru ? 'Группировка и распознавание ников' : 'Grouping and reading names')
+            : (ru?'Распознавание атак · ':'Reading attacks · ')+(batch?.files[Math.max(0,progress-1)]?.name??source?.file.name??'')}/>}
         {!scanning && result && <ScanProgress ru={ru} total={result.visual?.count??1} done={result.visual?.count??1}
           label={ru?'Атаки распознаны':'Attacks scanned'}/>}
       <input
@@ -576,7 +577,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           {warPath && batch && !!batch.files.length && !result && <button type="button"
             className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
             disabled={!size || scanning || saving || stale} onClick={processQueue}>
-            {progress ? `${progress} / ${batch.files.length}`
+            {progress > batch.files.length ? (ru ? 'Распознаём ники…' : 'Reading names…') : progress ? `${progress} / ${batch.files.length}`
               : batch.files.length === 1 ? (ru ? 'Распознать' : 'Scan')
               : (ru ? 'Обработать все' : 'Scan all') + ` (${batch.files.length})`}
           </button>}

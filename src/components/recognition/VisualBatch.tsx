@@ -4,10 +4,13 @@ import type { PercentCrop } from 'react-image-crop';
 import type { useApi } from '@/lib/use-api';
 import { type Team, teamColor } from './war';
 import type { Draft } from './AttackTable';
+import { groupNicknames } from './groupNicknames';
 
 type Player = { team: Team; signature: string; name: string; x: number; y: number; width: number; height: number; similar: number | null };
 type Hit = { left: number; right: number; score: number | null; uncertain: boolean; y: number; height: number };
-type Page = { added: Player[]; rows: Hit[] };
+type Sample = Player & { fingerprint: string; ink?: string };
+type Page = { added: Sample[]; rows: Hit[] };
+type Mask = { width: number; height: number; ink: string };
 export type VisualBatch = {
   players: (Player & { picture: string })[];
   rows: (Hit & { picture: string; source: string; overlap: boolean })[];
@@ -19,8 +22,10 @@ function matches(a: Hit, b: Hit) {
 }
 
 export async function scanBatch(files: File[], path: string, crop: PercentCrop,
-  post: ReturnType<typeof useApi>['apiPostFormData'], signal: AbortSignal, progress: (n: number) => void) {
-  const players: VisualBatch['players'] = [];
+  post: ReturnType<typeof useApi>['apiPostFormData'], json: ReturnType<typeof useApi>['apiPostJson'],
+  signal: AbortSignal, progress: (n: number) => void) {
+  const samples: (Sample & { picture: string })[] = [];
+  const pages: VisualBatch['rows'][] = [];
   const rows: VisualBatch['rows'] = [];
   const accepted: Hit[] = [];
   const area = { x: crop.x/100, y: crop.y/100, width: crop.width/100, height: crop.height/100 };
@@ -29,9 +34,9 @@ export async function scanBatch(files: File[], path: string, crop: PercentCrop,
     progress(i+1);
     const body = new FormData();
     body.append('file',file);
-    const roster = players.map(p => p.team + ':' + p.signature);
-    body.append('input', new Blob([JSON.stringify({ area, roster })], { type: 'application/json' }));
-    const page = await post<Page>(path + '/visual', body, { signal });
+    body.append('input', new Blob([JSON.stringify({ area, roster: [] })], { type: 'application/json' }));
+    const page = await post<Page>(path + '/visual?samples=true', body, { signal });
+    const offset = samples.length;
     const bitmap = await createImageBitmap(file);
     try {
       function picture(x: number, y: number, width: number, height: number) {
@@ -43,16 +48,41 @@ export async function scanBatch(files: File[], path: string, crop: PercentCrop,
         return canvas.toDataURL();
       }
       for (const p of page.added) {
-        players.push({ ...p, name: p.name.trim().slice(0,128),
+        samples.push({ ...p, name: p.name.trim().slice(0,128),
           picture: picture(p.x,p.y,p.width,p.height) });
       }
-      let n = Math.min(accepted.length,page.rows.length);
-      while (n >= 2 && !page.rows.slice(0,n).every((hit,j) => matches(hit,accepted[accepted.length-n+j]))) n--;
-      if (n < 2) n = 0;
-      accepted.push(...page.rows.slice(n));
-      page.rows.forEach((hit,j) => rows.push({ ...hit, overlap: j<n, source: file.name + ' · #' + (j+1),
-        picture: picture(0,hit.y,bitmap.width,hit.height) }));
+      pages.push(page.rows.map((hit,j) => ({ ...hit, left: offset+hit.left, right: offset+hit.right,
+        overlap: false, source: file.name + ' · #' + (j+1),
+        picture: picture(0,hit.y,bitmap.width,hit.height) })));
     } finally { bitmap.close(); }
+  }
+  progress(files.length+1);
+  const { indices, representatives, similar } = await groupNicknames(samples, signal);
+  const players = representatives.map((index, group) => {
+    const { team, signature, name, x, y, width, height, picture } = samples[index];
+    return { team, signature, name, x, y, width, height, picture, similar: similar[group] };
+  });
+  const pending = representatives.flatMap((index, group) => {
+    const { width, height, ink } = samples[index];
+    return ink ? [{ group, mask: { width, height, ink } }] : [];
+  });
+  for (let i = 0; i < pending.length; i += 12) {
+    const chunk = pending.slice(i, i+12);
+    const names = await json<{masks: Mask[]}, string[]>(path + '/visual/names',
+      { masks: chunk.map(p => p.mask) }, { signal });
+    chunk.forEach(({group}, j) => { players[group].name = names[j].trim().slice(0,128); });
+  }
+  // Overlaps must use final group IDs, including matches found on later pages.
+  for (const page of pages) {
+    for (const hit of page) {
+      hit.left = indices[hit.left];
+      hit.right = indices[hit.right];
+    }
+    let n = Math.min(accepted.length,page.length);
+    while (n >= 2 && !page.slice(0,n).every((hit,j) => matches(hit,accepted[accepted.length-n+j]))) n--;
+    if (n < 2) n = 0;
+    accepted.push(...page.slice(n));
+    page.forEach((hit,j) => rows.push({ ...hit, overlap: j<n }));
   }
   signal.throwIfAborted();
   return { players, rows, count: files.length };
