@@ -14,7 +14,9 @@ import WarShares from './WarShares';
 import { ModeBadge, ModePicker } from './WarModes';
 
 type NewWar = { mode: string | null; warDate: string; opponentName: string; teamSize: number; opponentSize: number };
-type War = NewWar & { id: string; teamAverage: number | null; opponentAverage: number | null };
+type Unused = { teamUnused: number; opponentUnused: number };
+type War = NewWar & { id: string; teamAverage: number | null; opponentAverage: number | null;
+  teamUnused: number | null; opponentUnused: number | null };
 type History = { items: War[]; total: number; hasNext: boolean };
 const button = 'rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const primary = 'inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50';
@@ -30,6 +32,8 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
   const ru = locale === 'ru';
   const { apiJson, apiPostJson, apiDeleteVoid, apiPutJson } = useApi();
   const [editingMode,setEditingMode] = useState(false);
+  const [editingCounts,setEditingCounts] = useState(false);
+  const [countError,setCountError] = useState('');
   const { userId } = useAuth();
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState('');
@@ -96,7 +100,13 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
       opponentName: String(form.get('opponentName')).trim(),
       teamSize: Number(form.get('teamSize')),
       opponentSize: Number(form.get('opponentSize')),
+      teamUnused: Number(form.get('teamUnused')),
+      opponentUnused: Number(form.get('opponentUnused')),
     };
+    if (input.teamUnused > input.teamSize*6 || input.opponentUnused > input.opponentSize*6) {
+      setError(ru ? 'Неиспользованных атак не может быть больше шести на участника.' : 'At most six unused attacks per player.');
+      return;
+    }
     if (!input.opponentName || Array.from(input.opponentName).length > 100) {
       setError(ru ? 'Введите название соперника до 100 символов.' : 'Enter an opponent name of up to 100 characters.');
       return;
@@ -104,7 +114,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
     setError('');
     setSaving(true);
     try {
-      const war = await apiPostJson<NewWar, War>(path, input);
+      const war = await apiPostJson<NewWar & Unused, War>(path, input);
       setSaved(war);
       setCreating(false);
       load(0);
@@ -118,7 +128,7 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
   }
 
   if (selected) return (
-    <section className="mt-6 border-t border-[var(--border)] pt-5">
+    <section data-war-scroll className="mt-6 border-t border-[var(--border)] pt-5">
       <div className="my-5 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-bold [overflow-wrap:anywhere]">
           <bdi className="text-[var(--accent-text)]">{alliance.name}</bdi> · <bdi className="text-[var(--danger-text)]">{selected.opponentName}</bdi>
@@ -171,13 +181,43 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
           </div>
         ))}
       </div>
-      <ScreenshotRecognition key={selected.id} sizes={{ blue: selected.teamSize, red: selected.opponentSize }} warPath={path + '/' + selected.id} readOnly={alliance.role === 'OBSERVER'}
-        onBack={() => { setEditingMode(false); setSelected(null); }} />
+      {alliance.role !== 'OBSERVER' && <div className="mb-3">
+        <button className={button} disabled={saving} onClick={() => { setEditingCounts(!editingCounts); setCountError(''); }}>
+          {editingCounts ? (ru?'Отмена':'Cancel') : (ru?'Неиспользованные атаки':'Unused attacks')}
+        </button>
+        {editingCounts && <form className="mt-2 flex flex-wrap items-end gap-3 text-sm" onSubmit={async e => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          setSaving(true);
+          setCountError('');
+          try {
+            const updated = await apiPutJson<Unused,War>(path+'/'+selected.id+'/unused',{
+              teamUnused:Number(form.get('teamUnused')), opponentUnused:Number(form.get('opponentUnused'))
+            });
+            setSelected(current => current?.id === updated.id ? updated : current);
+            setSaved(null);
+            setEditingCounts(false);
+            load(request.page);
+          } catch { setCountError(ru?'Не удалось сохранить количество атак.':'Could not save attack counts.'); }
+          finally { setSaving(false); }
+        }}>
+          {(['team','opponent'] as const).map(side => <label key={side}>
+            {side==='team' ? (ru?'Наш альянс':'Our team') : (ru?'Соперник':'Opponent')}
+            <input className={field} type="number" required min={0} max={selected[`${side}Size`]*6}
+              name={side+'Unused'} defaultValue={selected[`${side}Unused`] ?? 0} />
+          </label>)}
+          <button className={primary} disabled={saving}>{ru?'Сохранить':'Save'}</button>
+          {countError && <p role="alert">{countError}</p>}
+        </form>}
+      </div>}
+      <ScreenshotRecognition key={selected.id} sizes={{ blue: selected.teamSize, red: selected.opponentSize,
+        teamUnused:selected.teamUnused, opponentUnused:selected.opponentUnused }} warPath={path + '/' + selected.id} readOnly={alliance.role === 'OBSERVER'}
+        onBack={() => { setEditingMode(false); setEditingCounts(false); setSelected(null); }} />
     </section>
   );
 
   return (
-    <section className="mt-4">
+    <section data-war-scroll className="mt-4">
       <div className="mb-5 flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
         {[false, true].map(value => <button key={String(value)} aria-pressed={stats === value}
           className={stats === value ? primary : button} onClick={() => setStats(value)}>
@@ -210,6 +250,10 @@ export default function AllianceWars({ alliance }: { alliance: Alliance }) {
                 </label>
                 <label className="block">{ru ? 'Число участников' : 'Players'}
                   <input autoComplete="off" className={field} required type="number" inputMode="numeric" name={side + 'Size'} min={1} max={30} step={1} placeholder="1–30" />
+                </label>
+                <label className="block">{ru ? 'Неиспользованные атаки' : 'Unused attacks'}
+                  <input className={field} required type="number" inputMode="numeric" name={side+'Unused'} min={0} max={180}
+                    defaultValue={0} />
                 </label>
               </div>
             ))}

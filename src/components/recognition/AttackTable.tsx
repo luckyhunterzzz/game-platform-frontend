@@ -1,14 +1,16 @@
 'use client';
 
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import AttackNavigation, { type Screenshots } from './AttackNavigation';
+import SplitPlayer from './SplitPlayer';
 import { usePreview, type Order } from './preview';
 import NicknameField, { closest, type RosterEntry } from './NicknameField';
 import { useI18n } from '@/lib/i18n/i18n-context';
 import { duplicateLabel, opposite, outcomes, suggest, teamColor, type Attack, type AttackRow, type Teams, type Finding, type Review } from './war';
 
 export type Draft = Omit<AttackRow, 'score' | 'leftName' | 'rightName'> & {
-  visual?: { source: string; picture: string; uncertain: boolean };
+  visual?: { key:string; source: string; picture: string; uncertain: boolean; left: number; right: number; file: number; partial?: boolean; boundary?: boolean };
   finding?: Finding; score: string; leftName: string; rightName: string;
   leftOcr: string | null; rightOcr: string | null;
 };
@@ -19,7 +21,9 @@ const emptyRow: Draft = {
 };
 const fields = ['leftName', 'score', 'rightName'] as const;
 
-export default function AttackTable({ rows, rawText, panel, teams, onSave, saving, editing = false, canSave = true, allowEmpty = false, alliance = false, review, order, draft, onDraft, next, players = [] }: {
+export default function AttackTable({ rows, rawText, panel, teams, onSave, saving, editing = false, canSave = true, allowEmpty = false, alliance = false, review, order, draft, onDraft, next, players = [], onSource, screenshots }: {
+  screenshots?: Screenshots;
+  onSource?: (file:number)=>void;
   players?: RosterEntry[];
   order?: Order;
   draft?: Draft[];
@@ -65,10 +69,38 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
     updateValues(update);
   }
   const { predicted, pending, failed, flagged } = usePreview(values, order, typing);
-  const visual = !!draft?.some(row => row.visual);
+  const visual = !!onSource && !!draft;
   const [onlyReview, setOnlyReview] = useState(false);
+  const [split,setSplit]=useState(false);
+  const [query,setQuery]=useState('');
+  const [side,setSide]=useState('');
+  const [role,setRole]=useState('both');
+  const [edges,setEdges]=useState(false);
+  const [focused,setFocused]=useState<number>();
+  function resetFilters() { setQuery(''); setSide(''); setRole('both'); setOnlyReview(false); setEdges(false); }
+  function visible(r:Draft,i:number) {
+    if (focused===i) return true;
+    if (onlyReview && !checks[i] || edges && !r.visual?.boundary && !r.visual?.partial) return false;
+    const q=query.trim().toLowerCase();
+    return (role!=='defense' && (!side || side===r.team) && r.leftName.toLowerCase().includes(q)) ||
+      (role!=='attack' && (!side || (r.team && side===opposite(r.team))) && r.rightName.toLowerCase().includes(q));
+  }
+  const table = useRef<HTMLTableElement>(null);
+  function jump(at:number) {
+    resetFilters();
+    setSplit(false);
+    requestAnimationFrame(()=>{
+      const row = table.current?.querySelector<HTMLTableRowElement>(`[data-attack="${at}"]`);
+      row?.scrollIntoView({block:'center'});
+      row?.focus({preventScroll:true});
+    });
+  }
+  function insert(at:number) {
+    setValues(current=>[...current.slice(0,at),{...emptyRow},...current.slice(at)]);
+    jump(at);
+  }
   const checks = values.map((row,i) => !row.team || fields.some(field => !row[field].trim()) ||
-    !!row.visual?.uncertain || !!flagged?.[i]);
+    !!row.visual?.uncertain || !!row.visual?.partial || !!flagged?.[i]);
   const known = new Set([...teams.BLUE.keys(), ...players.map(p => p.name)]);
   const blueNames = [...known];
   const options = { BLUE: new Set(known), RED: new Set(teams.RED.keys()) };
@@ -133,8 +165,31 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
     })));
   }
 
-  return (
+  return <>
+    {alliance && (!split || screenshots?.original != null) &&
+      <AttackNavigation ru={ru} rows={values} screenshots={screenshots} jump={jump} insert={insert} disabled={saving}/>}
+    {split ? <fieldset disabled={saving} className={panel+' overflow-auto'}>
+    <button type="button" className="p-3 text-sm" onClick={()=>setSplit(false)}>← {ru?'К таблице':'Back to table'}</button>
+    <SplitPlayer rows={values} ru={ru} apply={next=>{setValues(()=>next); resetFilters(); setSplit(false);}}/>
+  </fieldset> :
     <fieldset disabled={saving} className={`flex min-w-0 flex-col ${panel}`}>
+      {alliance && <div className="flex flex-wrap items-center gap-2 p-2 text-sm [&_select]:max-w-full [&_select]:rounded-lg [&_select]:bg-[var(--input-bg)] [&_select]:p-2">
+        <input type="search" className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--input-bg)] p-2"
+          placeholder={ru?'Ник игрока':'Player name'} value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select value={role} aria-label={ru?'Роль':'Role'} onChange={e=>setRole(e.target.value)}>
+          <option value="both">{ru?'Атака и оборона':'Both roles'}</option>
+          <option value="attack">{ru?'Атакующий':'Attacker'}</option>
+          <option value="defense">{ru?'Защитник':'Defender'}</option>
+        </select>
+        <select value={side} aria-label={ru?'Альянс игрока':'Player team'} onChange={e=>setSide(e.target.value)}>
+          <option value="">{ru?'Оба альянса':'Both teams'}</option>
+          <option value="BLUE">{ru?'Наш альянс':'Our team'}</option>
+          <option value="RED">{ru?'Соперник':'Opponent'}</option>
+        </select>
+        <button type="button" onClick={resetFilters}>{ru?'Сбросить':'Clear'}</button>
+        <button type="button" className="text-[var(--accent-text)]" onClick={()=>setSplit(true)}>{ru?'Разделить игрока':'Split player'}</button>
+        {visual && <label><input type="checkbox" checked={edges} onChange={e=>setEdges(e.target.checked)}/> {ru?'Стыки и края':'Page edges'}</label>}
+      </div>}
       {visual && <label className="flex items-center gap-2 px-4 pt-2 text-sm">
         <input type="checkbox" checked={onlyReview} onChange={e => setOnlyReview(e.target.checked)} />
         {ru ? 'Только сомнительные' : 'Review only'} · {checks.filter(Boolean).length} / {values.length}
@@ -153,7 +208,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full table-fixed text-sm">
+        <table ref={table} className="w-full table-fixed text-sm">
           <thead className="sticky top-0 z-10 bg-[var(--surface-strong)] text-[var(--foreground-soft)]">
             <tr>
               <th scope="col" className="px-2 py-2 text-left">{ru ? 'Атака' : 'Attacker'}</th>
@@ -162,17 +217,24 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
             </tr>
           </thead>
           <tbody>
-            {values.map((row, index) => onlyReview && !checks[index] ? null : (
+            {!values.some(visible) && values.length>0 && <tr><td colSpan={3} className="p-3 text-center">
+              {ru?'Нет строк по выбранным фильтрам':'No matching rows'}
+            </td></tr>}
+            {values.map((row, index) => !visible(row,index) ? null : (
               <Fragment key={index}>
               {row.visual && <tr><td colSpan={3} className="px-2 pt-2">
-                <div className="text-xs text-[var(--foreground-soft)]">{row.visual.source}
+                <div className="text-xs text-[var(--foreground-soft)]">
+                  <button type="button" className="break-all underline" onClick={()=>onSource?.(row.visual!.file)}>{row.visual.source}</button>
+                  {row.visual.partial && <strong className="ml-2 text-[var(--warning-text)]">{ru?'Строка обрезана, сверьте с оригиналом':'Clipped row, check source'}</strong>}
                   {checks[index] && <span className="ml-2 text-[var(--warning-text)]">{row.visual.uncertain || row.score === ''
                     ? (ru ? 'Сверьте очки' : 'Check score') : (ru ? 'Сверьте исход' : 'Check outcome')}</span>}
                 </div>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={row.visual.picture} alt={row.visual.source} className="mx-auto w-full max-w-3xl rounded" />
               </td></tr>}
-              <tr className="border-t border-[var(--border)] focus-within:bg-[var(--surface-hover)]">
+              <tr data-attack={index} tabIndex={-1} onFocus={()=>setFocused(index)}
+                onBlur={e=>{if (!e.currentTarget.contains(e.relatedTarget)) setFocused(undefined);}}
+                className="border-t border-[var(--border)] focus-within:bg-[var(--surface-hover)]">
                 {fields.map(field => {
                   const numeric = field === 'score';
                   const label = numeric ? score : field === 'leftName'
@@ -224,6 +286,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
                 {!visual && warning(row, index)}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-[var(--foreground-soft)]">#{index + 1}</span>
+                  <button type="button" className="p-1 text-[var(--accent-text)]" onClick={()=>insert(index)}>{ru?'+ Вставить выше':'+ Insert above'}</button>
                   <button type="button" className="p-1 disabled:opacity-30" disabled={!index} onClick={() => move(index, -1)}
                     aria-label={(ru ? 'Выше, строка ' : 'Move up, row ') + (index + 1)}><ArrowUp size={14} /></button>
                   <button type="button" className="p-1 disabled:opacity-30" disabled={index === values.length - 1} onClick={() => move(index, 1)}
@@ -261,7 +324,7 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
           </tbody>
         </table>
         <button type="button" className="px-4 py-2 text-sm text-[var(--accent-text)] hover:underline"
-          onClick={() => setValues(current => [...current, emptyRow])}>
+          onClick={() => insert(values.length)}>
           {ru ? '+ Добавить строку' : '+ Add row'}
         </button>
       </div>
@@ -278,6 +341,6 @@ export default function AttackTable({ rows, rawText, panel, teams, onSave, savin
           {next ? (ru ? 'Сохранить и далее →' : 'Save and next →') : editing || alliance ? (ru ? 'Сохранить' : 'Save') : (ru ? 'В историю' : 'Confirm')} · {values.length}
         </button>
       </div>
-    </fieldset>
-  );
+    </fieldset>}
+  </>;
 }

@@ -4,6 +4,7 @@ import { ask } from './ask';
 import DefenseHeroModal from './DefenseHeroModal';
 import { Trash2 } from 'lucide-react';
 import ScanProgress, {scanError} from '../recognition/ScanProgress';
+import { retryScan, scannerBusy } from '../recognition/retryScan';
 import { closest } from '../recognition/NicknameField';
 import type { Team } from '../recognition/war';
 
@@ -44,6 +45,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
   const [busy,setBusy] = useState('');
   const [progress,setProgress]=useState<{total:number;done:number}>();
   const [issues,setIssues]=useState<string[]>([]);
+  const [retryFiles,setRetryFiles]=useState<File[]>([]);
   const rowNodes=useRef<(HTMLDivElement|null)[]>([]);
   const [errorsOnly,setErrorsOnly]=useState(false);
   const [notice,setNotice] = useState('');
@@ -100,6 +102,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
     request.current = controller;
     setProgress({total:0,done:0});
     setIssues([]);
+    setRetryFiles([]);
     setNotice('');
     setBusy(ru?'Подготовка портретов…':'Preparing portraits…');
     try {
@@ -124,7 +127,8 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
         }
         const body = new FormData();
         body.append('file',file);
-        const scans = await apiPostFormData<Scan[]>(base+'/scan?team='+team,body,{signal});
+        const scans = await retryScan(()=>apiPostFormData<Scan[]>(base+'/scan?team='+team,body,{signal}),signal,
+          n=>setBusy(n?(ru?'Сканер занят. Автоповтор ':'Scanner busy. Retry ')+n+'/3':file.name));
         if(!scans.length) throw new Error('No defenses');
         const bitmap = await createImageBitmap(file);
         try {
@@ -144,6 +148,10 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
         } catch(reason) {
           signal.throwIfAborted();
           failures.push(file.name+' · '+scanError(reason,ru,true));
+          if (scannerBusy(reason)) {
+            setRetryFiles(files.slice(i));
+            break;
+          }
         }
       }
       signal.throwIfAborted();
@@ -215,7 +223,7 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
   const panel = failed ? <button className={button} onClick={()=>{setFailed(false);setReload(n=>n+1);}}>
     {ru?'Повторить загрузку оборон':'Retry defense loading'}</button> : !data ?
     <p>{ru?'Загрузка составов…':'Loading lineups…'}</p> :
-    <section className="@container space-y-3 text-sm">
+    <section data-war-scroll className="@container space-y-3 text-sm">
       {slug && <DefenseHeroModal key={slug+ru} slug={slug} ru={ru} close={()=>setSlug('')} select={setSlug}/>}
       <strong>{team==='BLUE'?(ru?'Наши обороны':'Our defenses'):(ru?'Обороны противника':'Enemy defenses')} · {filled}/{capacity}</strong>
       {manage && <>
@@ -235,7 +243,9 @@ export function useDefenses({path,team,history,names,ru,manage,capacity,accountV
           {busy && progress && <button className={button} onClick={()=>request.current?.abort()}>{ru?'Остановить':'Stop'}</button>}
         </div>
         {progress && <ScanProgress ru={ru} {...progress} label={busy||(ru?'Обороны распознаны':'Defenses scanned')}/>}
-        {issues.map((message,i)=><p key={i} role="alert" className="break-words text-[var(--danger-text)]">{message}</p>)}
+    {!!retryFiles.length && <button className={button} disabled={!!busy} onClick={()=>scan(retryFiles)}>
+      {ru?'Повторить с места остановки':'Resume scan'} · {retryFiles.length}</button>}
+    {issues.map((message,i)=><p key={i} role="alert" className="break-words text-[var(--danger-text)]">{message}</p>)}
         {!!rows.length && <div className="flex flex-wrap gap-2">
           {[false,true].map(flag=><button key={String(flag)} aria-pressed={flag===(errorsOnly&&badCount>0)}
             className={button+' aria-pressed:bg-blue-600 aria-pressed:text-white'} disabled={flag&&!badCount}
