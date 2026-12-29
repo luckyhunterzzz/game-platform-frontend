@@ -88,7 +88,7 @@ export function WarReport({ data }: { data: Report }) {
   const score = (team: Team) => data.tables[team]?.totals.points ??
     data.history?.attacks.reduce((sum,h) => sum + (h.team === team ? h.score : 0), 0);
   const blue = score('BLUE'), red = score('RED');
-  return <article className="min-w-0 space-y-5">
+  return <article data-war-scroll className="min-w-0 space-y-5">
     <header className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-center">
       <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-[var(--foreground-soft)]">
         <time dateTime={data.date}>{new Date(data.date+'T00:00:00').toLocaleDateString(locale,{dateStyle:'long'})}</time>

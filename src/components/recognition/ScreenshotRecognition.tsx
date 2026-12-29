@@ -15,14 +15,16 @@ import { useI18n } from '@/lib/i18n/i18n-context';
 import { ApiError, useApi } from '@/lib/use-api';
 import { cropScreenshot, pixelBounds, type ImageSize } from './cropScreenshot';
 import AttackTable from './AttackTable';
-import { GroupReview, scanBatch, type VisualBatch } from './VisualBatch';
+import { GroupReview, scanBatch, newCache, type Columns, type NameReview, type VisualBatch } from './VisualBatch';
+import { ColumnPicker, Original, EdgeReview } from './ColumnPicker';
 import WarSummary from './WarSummary';
 import WarLedger from '../alliances/WarLedger';
 import ScanProgress, {scanError} from './ScanProgress';
-import { duplicateLabel, roster, type Attack, type AttackRow, type War, type Review, type Team } from './war';
+import { roster, type Attack, type AttackRow, type War, type Review, type Team } from './war';
+import { chooseDuplicates, Completeness, counts, type Sizes } from './WarChecks';
 
 const HISTORY = '/api/v1/admin/recognition/history';
-const INITIAL_CROP: PercentCrop = { unit: '%', x: 7, y: 33, width: 86, height: 35.5 };
+const INITIAL_CROP: PercentCrop = { unit: '%', x: 7, y: 33, width: 86, height: 37 };
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 async function repeatedFiles(previous: File[], incoming: File[]) {
@@ -57,7 +59,7 @@ type ScanResult = {
 };
 
 export default function ScreenshotRecognition({ warPath, readOnly = false, onBack, sizes }: {
-  sizes?: { blue: number; red: number };
+  sizes?: Sizes;
   warPath?: string;
   readOnly?: boolean;
   onBack?: () => void;
@@ -97,6 +99,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   const [size, setSize] = useState<ImageSize | null>(null);
   const [crop, setCrop] = useState(INITIAL_CROP);
   const [whole, setWhole] = useState(false);
+  const region:PercentCrop = !whole ? crop : size && size.height>size.width*1.35
+    ? INITIAL_CROP : {unit:'%',x:0,y:0,width:100,height:100};
   const [zoomed, setZoomed] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanNumber, setScanNumber] = useState(0);
@@ -113,12 +117,38 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   const [progress,setProgress] = useState(0);
   const canDrop = !!key && ready && !editing && !saving && !scanning && !result?.visual;
   const [draft, setDraft] = useState<Draft[]>();
+  const [namesReview,setNamesReview]=useState<NameReview>();
+  const [backToNames,setBackToNames]=useState(false);
+  const [original,setOriginal]=useState<number>();
+  const [columns,setColumns]=useState<Columns>();
+  const cache=useRef(newCache());
+  const [waiting,setWaiting]=useState(0);
+  const [retry,setRetry]=useState(false);
+  function acceptNames(rows:Draft[],review:NameReview) {
+    if (draft && namesReview) {
+      // Respect names already corrected by hand on individual attacks.
+      setDraft(draft.map(row=>{
+        const v=row.visual;
+        if (!v) return row;
+        return {...row,
+          leftName:row.leftName===namesReview.names[v.left]?review.names[v.left]:row.leftName,
+          rightName:row.rightName===namesReview.names[v.right]?review.names[v.right]:row.rightName};
+      }));
+    } else setDraft(rows);
+    setNamesReview(review);
+    setBackToNames(false);
+  }
   const lastFiles = useRef<File[] | undefined>(undefined);
   const restored = useRef<Batch | null>(null);
   const unsaved = !!warPath && (editing || !!result);
   const saveDraft = useCallback((rows: Draft[]) => setDraft(rows), []);
 
   function openFile(file?: File) {
+    setNamesReview(undefined);
+    setBackToNames(false);
+    setOriginal(undefined);
+    setRetry(false);
+    if (!file) cache.current=newCache();
     setSize(null);
     setError('');
     setResult(null);
@@ -157,7 +187,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
     const index = batch.index + consumed;
     const remaining = { ...batch, files: batch.files.slice(consumed), index, saved: batch.saved + count,
       crop, whole, newest, prepend, revision, draft: undefined, result: undefined,
-      skipped: count ? batch.skipped : [...batch.skipped, batch.index] };
+      skipped: count ? batch.skipped : [...batch.skipped, ...Array.from({length:consumed},(_,i)=>batch.index+i)] };
     setBatch(remaining);
     openFile(remaining.files[0]);
     try {
@@ -257,7 +287,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
 
   async function saveHistory(attacks: Attack[], append = false) {
     if (!war || saving || readOnly || stale) return;
-    if (attacks.length + (append ? war.attacks.length : 0) > 2000) {
+    if (attacks.length > 2000) {
       setHistoryError(ru ? 'В одной войне может быть до 2000 атак.' : 'Up to 2,000 attacks per war.');
       return;
     }
@@ -265,11 +295,42 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
     setSaving(true);
     setHistoryError('');
     try {
+      if (warPath && append) {
+        const report = await apiPostJson<War, Review>(historyPath + '/review', { revision: war.revision, attacks });
+        if (report.revision !== war.revision) {
+          setStale(true);
+          setHistoryError(ru?'История изменилась. Обновите её.':'History changed. Reload it.');
+          return;
+        }
+        const matches = report.findings.filter(f => f.savedRow != null);
+        const excluded = new Set<number>();
+        if (matches.length) {
+          const choice = await chooseDuplicates(ru,attacks,matches);
+          if (choice==='cancel') return;
+          if (choice==='skip') matches.forEach(f=>excluded.add(f.row));
+        }
+        const repeats=report.findings.filter(f=>f.earlierRow!=null && !excluded.has(f.row) && !excluded.has(f.earlierRow));
+        if (repeats.length && !await ask(ru,(ru?'Возможные повторы внутри загрузки. Сохранить их?':'Possible repeats within this upload. Keep them?')+
+          '\n'+repeats.map(f=>'#'+(f.row+1)+' → #'+(f.earlierRow!+1)).join(', '))) return;
+        attacks=attacks.filter((_,i)=>!excluded.has(i));
+        if (!attacks.length) {
+          setResult(null);
+          setDraft(undefined);
+          if (batch) await advance(0,war.revision,result?.visual?.count ?? 1);
+          setHistoryError(ru?'Все совпадения пропущены. История не изменилась.':'All matches skipped. History unchanged.');
+          return;
+        }
+      }
+      const combined = append ? (prepend ? [...attacks, ...war.attacks] : [...war.attacks, ...attacks]) : attacks;
+      if (combined.length>2000) {
+        setHistoryError(ru?'В одной войне может быть до 2000 атак.':'Up to 2,000 attacks per war.');
+        return;
+      }
       if (warPath) {
         const canonical = new Map(players.flatMap(p => p.aliases.map(alias => [alias, p.name] as const)));
         const known = new Set([...teams.BLUE.keys(), ...players.map(p => p.name)]);
         const fresh = new Set<string>();
-        const counts = new Map<string, number>();
+        const hitCounts = new Map<string, number>();
         const limits = new Map(players.map(p => [p.name, p.limit] as const));
         const previousCounts = new Map<string, number>();
         for (const [raw, player] of teams.BLUE) {
@@ -280,28 +341,30 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           const raw = row.team === 'BLUE' ? row.leftName : row.rightName;
           const name = canonical.get(raw) ?? raw;
           if (!known.has(name)) fresh.add(name);
-          if (row.team === 'BLUE') counts.set(name, (counts.get(name) ?? 0) + 1);
+          if (row.team === 'BLUE') hitCounts.set(name, (hitCounts.get(name) ?? 0) + 1);
         }
         const alerts: string[] = [];
         if (fresh.size) alerts.push((ru ? 'Новые ники альянса' : 'New alliance names') + ' · ' + [...fresh].join(', '));
-        for (const [name, count] of counts) {
+        for (const [name, count] of hitCounts) {
           const previous = previousCounts.get(name) ?? 0;
           const total = count + (append ? previous : 0);
           const limit = limits.get(name) ?? 6;
           if (total > limit && total > previous) alerts.push(name + ' · ' + total + ' / ' + limit + (ru ? ' атак. Проверьте повторы и число аккаунтов.' : ' hits. Check duplicates and account count.'));
         }
-        if (alerts.length && !await ask(ru, alerts.join('\n\n'), undefined, ru ? 'Продолжить' : 'Continue')) return;
+        if (sizes && (append || editing)) {
+          const check=counts(combined,sizes,players,ru);
+          for (const x of check) {
+            if (x.status) alerts.push(x.label+' · '+x.actual+' / '+x.expected+' · '+x.status);
+            if (x.participants>x.size) alerts.push(x.label+' · '+(ru?'Участников с учётом аккаунтов':'Players including accounts')+' '+x.participants+' / '+x.size);
+          }
+          if (check.some(x=>x.participants>x.size)) alerts.push(ru?
+            'Проверьте похожие ники. Используйте полноэкранные скриншоты без обрезки и сжатия.':
+            'Check similar names. Use full screenshots without cropping or compression.');
+          if (check.some(x=>x.status)) alerts.push(ru?'Сверьте стыки, неполные строки и повторы. Можно сохранить историю частично.':
+            'Check overlaps, clipped rows and duplicates. Partial history can be saved.');
+        }
+        if (alerts.length && !await ask(ru, alerts.join('\n\n'), undefined, ru ? 'Сохранить' : 'Save')) return;
       }
-      if (warPath && append) {
-        const report = await apiPostJson<War, Review>(historyPath + '/review', { revision: war.revision, attacks });
-        const warnings = report.findings.filter(f => f.savedRow != null || f.earlierRow != null)
-          .map(f => '#' + (f.row + 1) + ' · ' + duplicateLabel(f, ru));
-        if (warnings.length && !await ask(ru, [
-          ru ? 'Возможные повторы' : 'Possible duplicates', ...warnings.slice(0, 10),
-          ru ? 'Сохранить все строки? Нажмите «Отмена», чтобы исправить таблицу.' : 'Save all rows? Cancel to review.',
-        ].join('\n'))) return;
-      }
-      const combined = append ? (prepend ? [...attacks, ...war.attacks] : [...war.attacks, ...attacks]) : attacks;
       if (key && batch && append) {
         await persistBatch(key, { ...batch, crop, whole, newest, prepend, revision: war.revision }, true)
           .catch(() => setStorageError(true));
@@ -356,6 +419,8 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
 
   function changeArea(next: PercentCrop, full = false) {
     if (request.current || saving || (warPath && result)) return;
+    setRetry(false);
+    setColumns(undefined);
     setCrop(next);
     setAdded(0);
     setWhole(full);
@@ -394,6 +459,9 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
 
   async function processQueue() {
     if (!batch || !warPath || !size || request.current || result) return;
+    setRetry(false);
+    setNamesReview(undefined);
+    setBackToNames(false);
     const controller = new AbortController();
     request.current = controller;
     setScanning(true);
@@ -402,17 +470,20 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
     const start = performance.now();
     let page = 1;
     try {
-      const visual = await scanBatch(batch.files, warPath, whole ? INITIAL_CROP : crop, apiPostFormData,
-        controller.signal, n => { page = n; setProgress(n); });
+      const visual = await scanBatch(batch.files, warPath, region, apiPostFormData, apiPostJson,
+        controller.signal, n => { page = n; setProgress(n); },cache.current,columns,setWaiting);
+      cache.current=newCache();
       setDraft(undefined);
       setScanNumber(n => n+1);
       setResult({ ...size, visual, rawText: '', rows: [], processingTimeMs: Math.round(performance.now()-start) });
     } catch (reason) {
-      if (!controller.signal.aborted) setError((batch.files[page-1]?.name??'') + ' · ' +
+      setRetry(true);
+      if (!controller.signal.aborted) setError((batch.files[page-1]?.name ?? (ru ? 'Ники' : 'Names')) + ' · ' +
         scanError(reason,ru));
     } finally {
       request.current = null;
       setProgress(0);
+      setWaiting(0);
       setScanning(false);
     }
   }
@@ -474,7 +545,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
   const panel = 'h-[44svh] min-h-64 md:h-[62svh] md:min-h-96';
 
   return (
-    <section className={warPath ? 'relative w-full rounded-2xl' : 'mx-auto w-full max-w-7xl px-4'}
+    <section data-war-scroll className={warPath ? 'relative w-full rounded-2xl' : 'mx-auto w-full max-w-7xl px-4'}
       onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}}
       onDrop={e=>e.preventDefault()}>
       <div className="relative"
@@ -503,6 +574,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
         ← {ru ? 'История войн' : 'War history'}
       </button>}
       {warPath && !war && !historyError && <p role="status">{ru ? 'Загрузка атак…' : 'Loading attacks…'}</p>}
+      {war && sizes && <Completeness data={counts(war.attacks,sizes,players,ru)} ru={ru}/>}
       {batch && !showScanner && <p className="mb-3 text-sm">{ru ? 'Обработано скриншотов' : 'Screenshots saved'} · {batch.index - batch.skipped.length} / {batch.index + batch.files.length}</p>}
       {rosterFailed && <button className="block text-sm text-[var(--warning-text)]" onClick={() => setRosterRefresh(n => n + 1)}>
         {ru ? 'Доступны только ники этой войны. Загрузить список снова' : 'Only this war’s names are available. Retry'}
@@ -550,9 +622,10 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
             : 'Check attack order. Only pending files stay in the browser. Rescan the current file after reloading.'}</p>
         </fieldset>
       )}
-      {showScanner && !readOnly && !editing && (!warPath || war) && <>
-        {scanning && <ScanProgress ru={ru} total={batch && warPath?batch.files.length:1} done={Math.max(0,progress-1)}
-          label={(ru?'Распознавание атак · ':'Reading attacks · ')+(batch?.files[Math.max(0,progress-1)]?.name??source?.file.name??'')}/>}
+      {(showScanner || result?.visual) && !readOnly && !editing && (!warPath || war) && <div hidden={!showScanner}>
+        {scanning && <ScanProgress ru={ru} total={batch && warPath?batch.files.length+1:1} done={Math.max(0,progress-1)}
+          label={batch && progress > batch.files.length ? (ru ? 'Группировка и распознавание ников' : 'Grouping and reading names')
+            : (ru?'Распознавание атак · ':'Reading attacks · ')+(batch?.files[Math.max(0,progress-1)]?.name??source?.file.name??'')}/>}
         {!scanning && result && <ScanProgress ru={ru} total={result.visual?.count??1} done={result.visual?.count??1}
           label={ru?'Атаки распознаны':'Attacks scanned'}/>}
       <input
@@ -576,7 +649,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           {warPath && batch && !!batch.files.length && !result && <button type="button"
             className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
             disabled={!size || scanning || saving || stale} onClick={processQueue}>
-            {progress ? `${progress} / ${batch.files.length}`
+            {progress > batch.files.length ? (ru ? 'Распознаём ники…' : 'Reading names…') : progress ? `${progress} / ${batch.files.length}`
               : batch.files.length === 1 ? (ru ? 'Распознать' : 'Scan')
               : (ru ? 'Обработать все' : 'Scan all') + ` (${batch.files.length})`}
           </button>}
@@ -594,7 +667,21 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           </button>}
         </div>
       </div>
-      {error && <p role="alert" className="mb-4 text-sm text-[var(--danger-text)]">{error}</p>}
+      {waiting>0 && <p role="status" className="mb-3 rounded-xl bg-amber-500/10 p-4 font-semibold">
+        {ru?'Сканер занят. Автоматическая попытка ':'Scanner busy. Retrying '}{waiting}/3</p>}
+      {(error || retry) && <div role="alert" className="mb-4 rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 text-base">
+        <p className="break-words">{error}</p>
+        {retry && <><p className="my-2 text-sm">{ru?'Готовые снимки сохранены до закрытия страницы. При изменении рамки сканирование начнётся заново.':
+          'Completed scans are kept while the page is open. Changing the crop restarts scanning.'}</p>
+          <button type="button" className="rounded-lg bg-blue-600 px-4 py-2 text-white" disabled={saving||scanning||stale||!size} onClick={processQueue}>
+            {ru?'Продолжить с места остановки':'Resume scan'}</button></>}
+      </div>}
+      {warPath && source && size && !scanning && !result && <ColumnPicker src={source.url} width={size.width}
+        crop={region} columns={columns} ru={ru}
+        update={v=>{setColumns(v);setRetry(false);setError('');}}/>}
+      {result?.visual && <EdgeReview data={result.visual} open={setOriginal} ru={ru}/>}
+      {original!=null && batch?.files[original] && (!draft || backToNames || !result?.visual) &&
+        <Original file={batch.files[original]} ru={ru} close={()=>setOriginal(undefined)}/>}
 
       <div className={`grid overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${result?.visual ? '' : warPath ? 'lg:grid-cols-[40%_60%]' : 'md:grid-cols-2'}`}>
         <div hidden={!!result?.visual} className="min-w-0 border-b border-[var(--border)] md:border-r md:border-b-0">
@@ -606,7 +693,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
                     <button key={String(full)} type="button" aria-pressed={whole === full} disabled={scanning}
                       className="rounded-md px-2 py-1.5 text-[var(--foreground-soft)] aria-pressed:bg-blue-500/15 aria-pressed:text-[var(--accent-text)]"
                       onClick={() => { if (whole !== full) changeArea(crop, full); }}>
-                      {full ? (ru ? 'Целиком' : 'Full image') : (ru ? 'Область' : 'Selection')}
+                      {full ? (warPath ? (ru?'Авторамка':'Auto frame') : (ru ? 'Целиком' : 'Full image')) : (ru ? 'Область' : 'Selection')}
                     </button>
                   ))}
                 </div>
@@ -679,11 +766,15 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
               {result.width} × {result.height} · {result.processingTimeMs} {ru ? 'мс' : 'ms'}
             </span>}
           </div>
-          {result?.visual && !draft ? <GroupReview data={result.visual} ru={ru} panel="h-[72svh] min-h-[30rem]" confirm={setDraft}
+          {result?.visual && draft && !backToNames && <button type="button" className="mx-3 mb-2 rounded-xl border border-blue-500/60 bg-blue-500/10 px-4 py-3 text-sm font-bold text-[var(--accent-text)] hover:bg-blue-500/20" disabled={saving}
+            onClick={()=>setBackToNames(true)}>← {ru?'Вернуться к проверке ников':'Back to names'}</button>}
+          {result?.visual && (!draft || backToNames) ? <GroupReview key={scanNumber} data={result.visual} ru={ru} panel="h-[72svh] min-h-[30rem]"
+            confirm={acceptNames} previous={namesReview} open={setOriginal}
             known={[...players.map(p=>p.name),...teams.BLUE.keys()]} opponents={[...teams.RED.keys()]} />
           : result && (war || historyError) ? (
             <AttackTable players={players} key={scanNumber} rows={result.rows} rawText={result.rawText} panel={result.visual ? 'h-[72svh] min-h-96' : panel} teams={teams} alliance={!!warPath} review={result.review}
-              draft={draft} onDraft={batch ? saveDraft : undefined} next={!result.visual && !!batch && batch.files.length > 1}
+              draft={draft} onDraft={batch ? saveDraft : undefined} onSource={setOriginal} next={!result.visual && !!batch && batch.files.length > 1}
+              screenshots={result.visual && batch ? {data:result.visual,files:batch.files,original,open:setOriginal,skip:!!namesReview?.skip} : undefined}
               order={warPath && war ? { path: historyPath + '/preview', revision: war.revision, newest, prepend,
                 replace: false, initial: result.preview && { ...result.preview, prepend: !!result.prepend } } : undefined}
               saving={saving || scanning} canSave={!!war && !stale} onSave={rows => saveHistory(rows, true)} />
@@ -702,7 +793,7 @@ export default function ScreenshotRecognition({ warPath, readOnly = false, onBac
           )}
         </div>
       </div>
-      </>}
+      </div>}
       </div>
       {historyError && <p role="alert" className="mt-3 text-sm text-[var(--danger-text)]">{historyError}</p>}
       {warPath && (stale || (!war && historyError)) && (
