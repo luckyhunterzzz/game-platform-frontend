@@ -47,7 +47,7 @@ export default function CreateAllianceForm({ onCreated, onCancel }: {
         <legend className="mb-4 text-xl font-bold">{ru ? 'Новый альянс' : 'New alliance'}</legend>
         <label className="block text-sm font-medium">
           {ru ? 'Название в игре' : 'In-game name'}
-          <input autoComplete="off" required value={name} placeholder={ru ? '30й Меридиан' : '🔥 Dragons 🔥'}
+          <input autoComplete="off" required value={name}
             className={inputStyle} onChange={event => { setName(event.target.value); setError(''); }} />
           <span className={`mt-1 block text-xs ${name && !validName(name) ? 'text-[var(--danger-text)]' : 'text-[var(--foreground-soft)]'}`}>
             {ru ? 'До 100 символов. Можно использовать эмодзи и иероглифы.' : 'Up to 100 characters. Emoji and all languages are welcome.'}

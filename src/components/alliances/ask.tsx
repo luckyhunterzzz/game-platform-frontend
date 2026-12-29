@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 export function ask(ru: boolean, message: string, initial?: string, action?: string) {
   return new Promise<string | null>(resolve => {
     const dialog = document.createElement('dialog');
+    dialog.dataset.warScroll = '';
     dialog.className = 'm-auto w-[min(92vw,28rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--foreground)] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm';
     dialog.setAttribute('aria-label', message);
     document.body.append(dialog);

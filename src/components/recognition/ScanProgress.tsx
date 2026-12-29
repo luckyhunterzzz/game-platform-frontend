@@ -1,4 +1,5 @@
 import { CircleCheck, LoaderCircle } from 'lucide-react';
+import { scannerBusy } from './retryScan';
 
 export default function ScanProgress({label,total,done,ru}:{label:string;total:number;done:number;ru:boolean}) {
   const complete=total>0 && done===total;
@@ -13,6 +14,9 @@ export default function ScanProgress({label,total,done,ru}:{label:string;total:n
 }
 
 export function scanError(reason:unknown,ru:boolean,defense=false) {
+  if (scannerBusy(reason)) return ru?
+    'Сканер занят. Из-за высокой нагрузки сервер пока не может принять ещё один запрос. Повторите попытку чуть позже.':
+    'The scanner is busy due to high demand. Please try again shortly.';
   const message=reason instanceof Error?reason.message:'';
   const status=reason && typeof reason==='object' && 'status' in reason?Number(reason.status):0;
   if(status===401||status===403) return ru?'Проверьте вход и права доступа к войне.':'Check sign-in and war permissions.';

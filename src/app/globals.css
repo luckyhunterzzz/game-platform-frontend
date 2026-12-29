@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @import "react-datepicker/dist/react-datepicker.css";
 
+[data-war-scroll] :is(.overflow-auto, .overflow-y-auto, .overflow-y-scroll, dialog),
+dialog[data-war-scroll] {
+  overscroll-behavior-y: contain;
+}
+
+html:has([data-war-scroll] dialog:modal, dialog[data-war-scroll]:modal),
+body:has([data-war-scroll] dialog:modal, dialog[data-war-scroll]:modal) {
+  overflow: hidden;
+}
+
 :root {
   --font-geist-sans: "Segoe UI Variable Text", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --font-geist-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
